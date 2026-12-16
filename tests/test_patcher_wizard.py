@@ -74,7 +74,7 @@ class WizardV7Test(unittest.TestCase):
         _, text = quiet(pw.revert_guide, sd)
         self.assertIn('복원 기록: 채널 2개', text)
         self.assertIn('설치 도구: 없음', text)
-        self.assertIn('1번(빠른 설정)', text)            # installer and the Wii Speak original are missing
+        self.assertIn('파일 준비에서 한국어 채널', text)
         self.assertIn('+(START) → 2(전체 복원)', text)
         self.assertEqual(pw.sd_records(sd), {'forecast': 'removed', 'wiispeak': 'original'})
         self.assertEqual(sorted(p.name for p in sd.rglob('*')), ['forecast.txt', 'kwce-rc', 'state', 'wiispeak.txt'])
@@ -121,9 +121,16 @@ class WizardV7Test(unittest.TestCase):
         (sd / 'kwce-rc').mkdir(parents=True)
         catalogue = sd / 'kwce-rc/editions.txt'
         catalogue.write_bytes(extra['kwce-rc/editions.txt'])
+        variant = sd / 'kwce-rc/food/korean-dominos-ca.wad'
+        variant.parent.mkdir()
+        variant.write_bytes(b'variant')
         quiet(pw.copy_to, out, sd, plan, True)
         self.assertEqual(catalogue.read_bytes(), extra['kwce-rc/editions.txt'])
         self.assertEqual((sd / 'kwce-rc/food/original.wad').read_bytes(), b'original')
+        variant.unlink()
+        quiet(pw.copy_to, out, sd, plan, True)
+        self.assertEqual(catalogue.read_bytes(), plan.extras['kwce-rc/editions.txt'])
+        self.assertNotIn('kwce-rc/editions.txt', pw.Plan(self.m, 'gc').files)
 
     def test_interrupted_sd_copy_leaves_original_intact(self):
         out, sd = self.d / 'out', self.d / 'card'

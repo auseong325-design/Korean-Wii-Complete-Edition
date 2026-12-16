@@ -9,4 +9,4 @@
 - Mail Patcher·Account Linker의 소스는 SD 파일 안 source.zip에 있습니다.
 - 도구 판은 configs/*.lock.json. 닌텐도 파일·키는 들어 있지 않습니다.
 
-Windows 그래픽 패처는 desktop/v13의 WPF 소스와 configs/public-patcher-win-v14.json으로 빌드합니다. Wii 설치 도구는 homebrew/kwce-installer-rc/v1.0.13에 있습니다.
+Windows 그래픽 패처는 desktop/v13의 WPF 소스와 configs/public-patcher-win-v15.json으로 빌드합니다. Wii 설치 도구는 homebrew/kwce-installer-rc/v1.0.13-r2에 있습니다.

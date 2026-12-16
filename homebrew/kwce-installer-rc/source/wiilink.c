@@ -162,7 +162,17 @@ static void keep_answer(const char *answer)
 
 void wiilink_setup(int startup)
 {
-    if (startup && file_exists(SKIP_MARK)) return;   /* answered before (any content, even empty) */
+    if (startup && file_exists(SKIP_MARK)) {
+        /* Older disc-only cards carry an automatic marker, not a user's answer. */
+        static const char automatic[] = "KWCE WiiLink question answered: GameCube/DVD only package. Delete this file to be asked again.\n";
+        char buf[sizeof automatic];
+        FILE *f = fopen(SKIP_MARK, "rb");
+        if (!f) return;
+        size_t count = fread(buf, 1, sizeof buf, f);
+        int generated = !ferror(f) && count == sizeof automatic - 1 && !memcmp(buf, automatic, count);
+        fclose(f);
+        if (!generated) return;
+    }
     int state = wiilink_state();
     say("\n== WiiLink setup (optional)\n");
     if (state == 1) {

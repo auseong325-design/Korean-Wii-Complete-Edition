@@ -65,7 +65,7 @@ typedef struct {
 
 /* What the console has, compared with this package and the version list. */
 typedef enum {
-    ST_NA, ST_ABSENT, ST_LATEST, ST_UPDATE, ST_ORIGINAL, ST_NEWER, ST_KWCE_OTHER, ST_OTHER, ST_COUNT
+    ST_NA, ST_ABSENT, ST_LATEST, ST_UPDATE, ST_ORIGINAL, ST_NEWER, ST_KWCE_OTHER, ST_OTHER, ST_EDITION_MISSING, ST_COUNT
 } chan_state;
 
 typedef struct {
@@ -182,6 +182,8 @@ static int script_key(void)
 
 static int read_key(void)
 {
+    static u32 navigating;
+    static int anchor_x[4], anchor_y[4];
     for (;;) {
         if (power_req || reset_req) return K_SYS;
 #ifdef KWCE_TEST_SCRIPT
@@ -195,6 +197,18 @@ static int read_key(void)
             u32 down = WPAD_ButtonsDown(i);
             w |= down;
             WPADData *data = WPAD_Data(i);
+            if (!data || !data->ir.valid) {
+                navigating &= ~(1u << i);
+            } else if (down & (WPAD_BUTTON_UP | WPAD_BUTTON_DOWN | WPAD_BUTTON_LEFT | WPAD_BUTTON_RIGHT)) {
+                navigating |= 1u << i;
+                anchor_x[i] = data->ir.x;
+                anchor_y[i] = data->ir.y;
+            } else if (abs((int)data->ir.x - anchor_x[i]) > 24 || abs((int)data->ir.y - anchor_y[i]) > 24) {
+                navigating &= ~(1u << i);
+            }
+            if ((down & WPAD_BUTTON_A) && ((navigating & (1u << i)) || !data || !data->ir.valid))
+                point_key = K_A;
+            if (navigating & (1u << i)) continue;
             if (data && data->ir.valid && (pointing < 0 || (down & WPAD_BUTTON_A))) {
                 pointing = i;
                 if (down & WPAD_BUTTON_A) {
@@ -474,10 +488,13 @@ static void load_files(void)
         wad_path(&pkgs[i], "original", path, sizeof path);
         f->have_original = wad_identity(path, &f->original) == 0 && f->original.tid == pkgs[i].tid;
     }
+    int available = 0;
     for (int e = 0; e < ned; e++) {
         edition_path(&eds[e], path, sizeof path);
         eds[e].have = wad_identity(path, &eds[e].id) == 0 && eds[e].id.tid == pkgs[eds[e].pkg].tid;
+        if (eds[e].have) eds[available++] = eds[e];
     }
+    ned = available;
 }
 
 /* Which of package i's editions has build fingerprint fp (1-based), 0 = none. */
@@ -507,6 +524,17 @@ static int chosen_build(int i, const identity **id, char *path, size_t n, const 
     return files[i].have_korean ? 0 : -1;
 }
 
+/* Release catalogue labels for alternatives are "RC<number> <edition key>". */
+static int missing_edition(int i, const known_build *build)
+{
+    if (!build || build->kind != 'K' || strncmp(build->label, "RC", 2)) return 0;
+    const char *key = strchr(build->label, ' ');
+    if (!key || !key[1]) return 0;
+    for (int k = 1; k <= n_editions(i); k++)
+        if (!strcmp(edition_of(i,k)->key, key + 1)) return 0;
+    return 1;
+}
+
 static void scan_one(int i)
 {
     const package *p = &pkgs[i];
@@ -526,6 +554,7 @@ static void scan_one(int i)
     else if ((s->edition = edition_with_fp(i, s->inst.fp)) > 0) s->state = ST_LATEST;
     else if (files[i].have_original && s->inst.fp == files[i].original.fp) s->state = ST_ORIGINAL;
     else if (s->known && s->known->kind == 'O') s->state = ST_ORIGINAL;
+    else if (missing_edition(i, s->known)) s->state = ST_EDITION_MISSING;
     else if (s->known) s->state = s->known->rank >= release ? ST_NEWER : ST_UPDATE;
     else s->state = s->marks ? ST_KWCE_OTHER : ST_OTHER;
 }
@@ -557,6 +586,7 @@ static const char *state_text(int i, char *buf, size_t n)
             return buf;
         case ST_ORIGINAL: return "original";
         case ST_NEWER: snprintf(buf, n, "Korean, newer (%s)", rel_name(s->known->rank)); return buf;
+        case ST_EDITION_MISSING: return "Installed edition missing from SD";
         case ST_KWCE_OTHER: return "Korean, unlisted build";
         default: snprintf(buf, n, "other version v%u", (unsigned)s->inst.version); return buf;
     }
@@ -579,6 +609,7 @@ static void describe_installed(int i, char *buf, size_t n)
             break;
         case ST_ORIGINAL: snprintf(what, sizeof what, "the original channel"); break;
         case ST_NEWER: snprintf(what, sizeof what, "Korean build from %s (newer than this tool)", rel_name(s->known->rank)); break;
+        case ST_EDITION_MISSING: snprintf(what, sizeof what, "edition %s (missing from SD)", s->known->label); break;
         case ST_KWCE_OTHER: snprintf(what, sizeof what, "a Korean build this list does not know"); break;
         default: snprintf(what, sizeof what, "a version this tool does not know"); break;
     }
@@ -857,6 +888,9 @@ static int do_install(int i, int quiet)
                                      : "한국어 채널을 설치할까요? 설치 중에는 전원을 끄지 마세요.")) {
         return 0;
     }
+    if (st[i].state == ST_EDITION_MISSING &&
+        (quiet || !confirm("Switch away from the installed edition?",
+                           "SD에 현재 지역판이 없습니다. 다른 판본으로 바꿀까요?"))) return 0;
     if (record_state(p) < 0) {
         say("  Cannot write the restore record on SD; nothing changed.\n");
         if (!quiet) wait_any();
@@ -1015,7 +1049,7 @@ static void do_all(int bulk)
         chan_state s = st[i].state;
         if (s == ST_NA || bulk == BULK_RESTORE || pkgs[i].remove_only) continue;
         if (bulk == BULK_UPDATES && s != ST_UPDATE) continue;
-        if (s == ST_LATEST) continue;
+        if (s == ST_LATEST || s == ST_EDITION_MISSING) continue;
         todo++;
         if (sel_ed[i] && edition_of(i, sel_ed[i])) {
             char named[80];
@@ -1042,7 +1076,7 @@ static void do_all(int bulk)
     if (n_exp) {
         char names[320] = "";
         for (int i = 0; i < npkg; i++)
-            if (pkgs[i].experimental && st[i].state != ST_NA && st[i].state != ST_LATEST)
+            if (pkgs[i].experimental && st[i].state != ST_NA && st[i].state != ST_LATEST && st[i].state != ST_EDITION_MISSING)
                 add_name(names, sizeof names, pkgs[i].name);
         say_names("\n  Experimental (not fully verified in emulator tests):", names);
         include_exp = confirm("Also install the experimental channel(s)? (B = skip them)",
@@ -1073,7 +1107,7 @@ static void do_all(int bulk)
             r = do_restore(i, 1);
         } else {
             if (bulk == BULK_UPDATES && s != ST_UPDATE) continue;
-            if (s == ST_LATEST) { unchanged++; continue; }
+            if (s == ST_LATEST || s == ST_EDITION_MISSING) { unchanged++; continue; }
             if ((bulk == BULK_INSTALL && pkgs[i].experimental && !include_exp) || (unknown_state(s) && !include_unknown)) {
                 skipped++;
                 add_name(skipped_names, sizeof skipped_names, pkgs[i].name);
@@ -1124,7 +1158,7 @@ static const char *status_name(int i)
 {
     static const char *const labels[ST_COUNT] = {
         "이 본체에서 사용 불가","미설치","한국어판 · 최신","업데이트 가능","원래 판",
-        "더 최신 판","다른 한국어판","다른 판"
+        "더 최신 판","다른 한국어판","다른 판","지역판 · SD 파일 없음"
     };
     return labels[st[i].state];
 }
@@ -1580,7 +1614,7 @@ int main(void)
     /* WiiLink: silent when detected or answered before (kwce-rc/wiilink-skip.txt); otherwise asked
        once, never blocking the installer. B (tools) > 1 opens it again on request. */
     wl_state = wiilink_state();
-    if (wl_state != 1) {
+    if (wl_state != 1 && !(npkg == 1 && pkgs[0].remove_only)) {
         wiilink_setup(1);
         wl_state = wiilink_state();
     }

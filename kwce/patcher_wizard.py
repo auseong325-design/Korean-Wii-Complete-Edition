@@ -43,8 +43,7 @@ CHANNELS = {
     'tvguide': 'TV 가이드 채널', 'personal-data': '주소 설정 채널', 'dvd-player': 'DVD 재생',
 }
 GC_PREFIXES = ('apps/kwce-installer-rc/', 'kwce/dvd/', 'kwce-rc/priiloader/', 'kwce-rc/menu/')
-GC_FILES = ('kwce-rc/versions.txt', 'kwce-rc/editions.txt', 'KWCE-RC-README-ko.txt')
-GC_SKIP = b'KWCE WiiLink question answered: GameCube/DVD only package. Delete this file to be asked again.\n'
+GC_FILES = ('kwce-rc/versions.txt', 'KWCE-RC-README-ko.txt')
 
 
 class Quit(Exception):
@@ -480,9 +479,6 @@ def _copy_to(out, target, plan, auto):
     print('  SD 카드에 이미 있는 파일을 확인하는 중...')
     todo, same = [], 0
     for rel, rec in sorted(plan.files.items()):
-        if (plan.mode == 'gc' and rel == 'kwce-rc/editions.txt' and (target / rel).is_file()
-                and (target / 'kwce-rc/forecast/korean.wad').is_file()):
-            continue
         if file_ok(target / rel, rec):
             same += 1
         else:
@@ -520,13 +516,11 @@ def _copy_to(out, target, plan, auto):
         print()
     for rel, data in plan.extras.items():
         dst = target / rel
-        if rel == 'kwce-rc/editions.txt' and dst.is_file():
+        if rel == 'kwce-rc/editions.txt' and dst.is_file() and any(dst.parent.glob('*/korean-*.wad')):
             continue                              # retain alternative editions already on the card
         if rel == 'kwce-rc/packages.txt' and dst.is_file() and (target / 'kwce-rc/forecast/korean.wad').is_file():
             continue                              # a full KWCE card keeps its full channel list
         write_checked(dst, data)
-    if plan.mode == 'gc' and not (target / 'kwce-rc/wiilink-skip.txt').exists():
-        write_checked(target / 'kwce-rc/wiilink-skip.txt', GC_SKIP)
     print('  복사한 파일을 모두 다시 읽어 확인했습니다.')
     disc_profiles(target, plan)
     return True
@@ -575,7 +569,7 @@ def revert_guide(target):
         else:
             print('    복원 기록: 없음 — 채널을 설치할 때 쓴 SD 카드가 아니거나 kwce-rc 폴더를 지운 경우입니다.')
         if not has_tool or missing:
-            print('    → 먼저 이 패처의 1번(빠른 설정)으로 이 카드에 다시 복사하세요. 복원 기록은 지워지지 않습니다.')
+            print('    → 파일 준비에서 한국어 채널을 선택해 이 카드에 다시 복사하세요. 복원 기록은 유지됩니다.')
         if (t / 'kwce-rc/menu/backup-0000009d.app').is_file():
             print('    게임큐브 그림: 설치한 기록(원본 백업)이 있습니다 → 아래 2번을 하세요.')
     else:
@@ -583,7 +577,7 @@ def revert_guide(target):
     print()
     print('  1. 채널: 홈브류 채널 → KWCE Channel Installer → +(START) → 2(전체 복원)')
     print('     KWCE 전에 없던 채널은 지우고, 있던 채널은 원래 판으로 다시 넣습니다.')
-    print('     복원 기록이 없으면 채널을 고르고 A → Delete channel로 하나씩 지웁니다.')
+    print('     복원 기록이 없으면 설치 전 상태를 확인할 수 없습니다. 삭제하려면 채널을 고르고 A → 채널 삭제를 선택하세요.')
     print('     세이브 데이터는 남습니다(Wii 설정 → 데이터 관리에서 지울 수 있음).')
     print('  2. 게임큐브 그림을 넣었다면: 설치 도구 → -(GC L) → +(START) → 2(원래대로)')
     print('  3. 게임큐브·DVD: RESET을 누른 채 전원을 켜서 Priiloader → System Menu Hacks에서')
@@ -628,7 +622,7 @@ def finish(out, target, copied, plan, auto):
         print('  권장 홈브류: sntp — Wii 시계를 인터넷 시간에 맞춥니다.')
         print('    날씨·뉴스·투표·Mii 콘테스트가 연결 오류(예: NEWS000006)를 내면 먼저 실행하세요.')
         print('    실행한 뒤 시간대는 UTC+9(한국)를 고릅니다. Open Shop Channel에서 받을 수 있습니다.')
-    print('  자세한 설명·되돌리는 방법: README-ko.txt (또는 이 패처의 3번)')
+    print('  자세한 설명·되돌리는 방법: README-ko.txt 또는 용량 · 관리 → 복원 기록 · 안내')
     if sys.platform == 'win32' and not auto:
         while True:
             choices = (['1'] if plan.mode != 'gc' else []) + ['2', '3']

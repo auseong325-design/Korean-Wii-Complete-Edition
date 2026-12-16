@@ -2,6 +2,7 @@
   "schema": 1,
   "purpose": "Unified release-candidate SD package: every KWCE channel in one installer, console-aware. Paths are under workspace/channels/<id>/. Never publish the output.",
   "version": "1.0.13",
+  "installer_revision": 2,
   "strict_priiloader_search_order": true,
   "packed_priiloader_tokens": true,
   "versions": true,

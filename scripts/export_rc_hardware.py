@@ -220,6 +220,11 @@ def freeze_source(cfg):
         tag = cfg['version'].rsplit('-', 1)[-1]
         if not tag.startswith('rc') or not tag[2:].isdigit():
             raise SystemExit('RC version must end in -rcN')
+    revision = cfg.get('installer_revision', 1)
+    if type(revision) is not int or revision < 1:
+        raise ValueError('Invalid installer revision')
+    if revision > 1:
+        tag += f'-r{revision}'
     frozen = ROOT / 'homebrew/kwce-installer-rc' / tag / 'source'
     head = {p.name: p.read_bytes() for p in SRC.iterdir() if p.is_file()}
     if frozen.exists():

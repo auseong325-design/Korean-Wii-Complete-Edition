@@ -1,0 +1,53 @@
+{
+  "name": "kwce-source",
+  "description": "GPL-3.0 corresponding source for KWCE 1.0.13 beta (v59 SD package, public bundle v11, Windows patcher v15).",
+  "package": "kwce-rc-sd-v59",
+  "zip_root": "kwce-source",
+  "zip_date": [
+    2026,
+    12,
+    16,
+    0,
+    0,
+    0
+  ],
+  "own_dirs": [
+    "kwce",
+    "scripts",
+    "homebrew",
+    "configs",
+    "tests",
+    "desktop"
+  ],
+  "readme": "docs/release/SOURCE-README-v10-ko.txt",
+  "wiimc": {
+    "upstream": "external/other-tools/wiimc",
+    "commit": "fae733f1ee51db8f8c9e3560cdb8b65835174f00",
+    "revisions": {
+      "31": {
+        "ships_as": "kwce-rc/dvd-player/korean.wad (legacy DVD Player channel, remove-only)",
+        "verify": null
+      },
+      "67": {
+        "ships_as": "kwce/dvd/player.dol",
+        "verify": "workspace/channels/dvd-player/build-v67/build-manifest.json",
+        "linux_build_tweaks": {
+          "gcc_version": "16.2.0"
+        }
+      }
+    }
+  },
+  "spd": {
+    "upstream": "workspace/channels/personal-data/references/set-personal-data-18fa5a7d",
+    "commit": "18fa5a7d696dfb0f8c7fcdcd2fc5613f2c41dabf",
+    "built_tree": "tools/personal-data-sandbox/build/set-personal-data",
+    "verify": "workspace/channels/personal-data/build-v2/build-manifest.json",
+    "libpatcher": "workspace/channels/personal-data/references/libpatcher-3e51f23a",
+    "ships_as": "kwce-rc/personal-data/korean.wad (Set Personal Data, hardware-v2 from build-v2)"
+  },
+  "extra_files": {
+    "third_party/NotoSansKR-OFL.txt": "workspace/channels/forecast/references/NotoSansKR-OFL.txt",
+    "docs/release/patcher-win-README-v14-ko.txt": "docs/release/patcher-win-README-v14-ko.txt",
+    "docs/release/PATCHLOG-1.0.13-beta-ko.md": "docs/release/PATCHLOG-1.0.13-beta-ko.md"
+  }
+}
