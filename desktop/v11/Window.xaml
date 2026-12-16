@@ -1,0 +1,128 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="KWCE · Wii 설치 도우미" Width="846" Height="698" MinWidth="740" MinHeight="590"
+        WindowStartupLocation="CenterScreen" FontFamily="Malgun Gothic" Foreground="#283E49" Background="#F2F6F8">
+  <Window.Resources>
+    <LinearGradientBrush x:Key="Pearl" StartPoint="0,0" EndPoint="0,1">
+      <GradientStop Color="White" Offset="0"/><GradientStop Color="#FAFCFD" Offset=".65"/><GradientStop Color="#E4ECF0" Offset="1"/>
+    </LinearGradientBrush>
+    <Style TargetType="Button">
+      <Setter Property="Cursor" Value="Hand"/><Setter Property="Padding" Value="17,7"/>
+      <Setter Property="Background" Value="{StaticResource Pearl}"/><Setter Property="BorderBrush" Value="#ACBEC8"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+        <Border x:Name="rim" CornerRadius="18" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1.5" Padding="{TemplateBinding Padding}">
+          <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border><ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="rim" Property="BorderBrush" Value="#009BC7"/></Trigger>
+          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="rim" Property="BorderBrush" Value="#007A9E"/></Trigger>
+          <Trigger Property="IsPressed" Value="True"><Setter TargetName="rim" Property="Opacity" Value=".75"/></Trigger>
+          <Trigger Property="IsEnabled" Value="False"><Setter TargetName="rim" Property="Opacity" Value=".45"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style TargetType="RadioButton">
+      <Setter Property="Cursor" Value="Hand"/><Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="RadioButton">
+          <Border x:Name="tile" CornerRadius="22" Background="{StaticResource Pearl}" BorderThickness="2" BorderBrush="#C4D0D6" Padding="12">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border><ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="tile" Property="BorderBrush" Value="#66BED5"/></Trigger>
+            <Trigger Property="IsChecked" Value="True"><Setter TargetName="tile" Property="BorderBrush" Value="#009FC6"/><Setter TargetName="tile" Property="Background" Value="#ECFAFF"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="tile" Property="BorderThickness" Value="4"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
+  </Window.Resources>
+  <DockPanel LastChildFill="True">
+    <DockPanel.Background>
+      <DrawingBrush TileMode="Tile" Viewport="0,0,4,4" ViewportUnits="Absolute" Stretch="Fill">
+        <DrawingBrush.Drawing><DrawingGroup>
+          <GeometryDrawing Brush="#F3F7F9" Geometry="M0,0 H4 V4 H0 Z"/>
+          <GeometryDrawing Brush="#EAF0F3" Geometry="M0,3 H4 V4 H0 Z"/>
+        </DrawingGroup></DrawingBrush.Drawing>
+      </DrawingBrush>
+    </DockPanel.Background>
+    <Border DockPanel.Dock="Top" Background="White" BorderBrush="#C7D7DF" BorderThickness="0,0,0,1" Padding="30,15">
+      <DockPanel><StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+        <Button Name="SetupTab" Content="파일 준비" Margin="0,0,7,0"/><Button Name="ManageTab" Content="용량 · 관리"/>
+      </StackPanel><StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+        <TextBlock Text="KWCE" Foreground="#008AAD" FontSize="25" FontWeight="Bold" FontFamily="Segoe UI"/>
+        <TextBlock Text="한국판 Wii 설치 도우미" Margin="12,0,0,0" FontSize="14" VerticalAlignment="Center"/>
+      </StackPanel></DockPanel>
+    </Border>
+    <Border DockPanel.Dock="Bottom" Padding="30,12" Background="#E4EDF1" BorderBrush="#BECDD5" BorderThickness="0,1,0,0">
+      <DockPanel><Button Name="ShowLog" Content="작업 기록" DockPanel.Dock="Right"/>
+        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+          <TextBlock Name="Status" Text="준비됨" TextTrimming="CharacterEllipsis"/>
+          <ProgressBar Name="Progress" Height="4" Margin="0,6,0,0" Foreground="#00A5CF" Visibility="Collapsed"/>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+    <Grid Margin="30,16,30,14">
+      <ScrollViewer Name="Setup" VerticalScrollBarVisibility="Auto">
+        <StackPanel>
+          <TextBlock Text="설치 구성 고르기" FontSize="24" FontWeight="SemiBold" Margin="0,0,0,12"/>
+          <UniformGrid Columns="2" Rows="1">
+            <RadioButton Name="Channels" GroupName="mode" IsChecked="True" Margin="0,0,6,0" AutomationProperties.Name="한국어 채널과 게임큐브 · DVD">
+              <StackPanel>
+                <Canvas Width="80" Height="53" HorizontalAlignment="Center">
+                  <Rectangle Canvas.Left="4" Canvas.Top="2" Width="32" Height="21" RadiusX="6" RadiusY="6" Fill="#52BDD7"/>
+                  <Rectangle Canvas.Left="40" Canvas.Top="2" Width="32" Height="21" RadiusX="6" RadiusY="6" Fill="#ABD9E6"/>
+                  <Rectangle Canvas.Left="4" Canvas.Top="27" Width="32" Height="21" RadiusX="6" RadiusY="6" Fill="#AED9E6"/>
+                  <Rectangle Canvas.Left="40" Canvas.Top="27" Width="32" Height="21" RadiusX="6" RadiusY="6" Fill="#55AAC6"/>
+                </Canvas>
+                <TextBlock Text="한국어 채널" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,4"/>
+                <TextBlock Text="13개 채널과 게임큐브 · DVD" Foreground="#506B78"/>
+              </StackPanel>
+            </RadioButton>
+            <RadioButton Name="Disc" GroupName="mode" Margin="6,0,0,0" AutomationProperties.Name="게임큐브 · DVD만">
+              <StackPanel>
+                <Grid Width="55" Height="53">
+                  <Ellipse Stroke="#78A5B5" StrokeThickness="1"><Ellipse.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                    <GradientStop Color="#9ABDCB" Offset="0"/><GradientStop Color="#E8F7FB" Offset=".43"/><GradientStop Color="#87BCCA" Offset=".52"/><GradientStop Color="#CCDDE8" Offset=".75"/><GradientStop Color="#9CABCA" Offset="1"/>
+                  </LinearGradientBrush></Ellipse.Fill></Ellipse>
+                  <Ellipse Width="15" Height="15" Fill="White" Stroke="#89AFBD"/>
+                </Grid>
+                <TextBlock Text="게임큐브 · DVD" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,4"/>
+                <TextBlock Text="디스크 기능만 준비" Foreground="#506B78" HorizontalAlignment="Center"/>
+              </StackPanel>
+            </RadioButton>
+          </UniformGrid>
+          <CheckBox Name="Editions" Margin="8,11,0,12" Content="음식 배달·투표의 지역별 대체판 9개도 포함"/>
+          <Border Background="White" CornerRadius="16" BorderBrush="#CDDAE0" BorderThickness="1" Padding="20,12">
+            <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+              <StackPanel><TextBlock Text="준비할 SD 파일" Foreground="#526D78"/><TextBlock Name="Size" FontSize="23" FontWeight="SemiBold"/></StackPanel>
+              <StackPanel Grid.Column="1"><TextBlock Text="4.3K 기준 추가 채널 콘텐츠" Foreground="#526D78"/><TextBlock Name="Blocks" FontSize="23" FontWeight="SemiBold"/></StackPanel>
+            </Grid>
+          </Border>
+          <TextBlock Name="Estimate" TextWrapping="Wrap" Foreground="#526D78" Margin="3,6,0,0"/>
+          <TextBlock Text="저장 위치" FontSize="16" FontWeight="SemiBold" Margin="2,14,0,6"/>
+          <DockPanel><Button Name="Refresh" DockPanel.Dock="Right" Content="다시 찾기" Margin="8,0,0,0"/>
+            <ComboBox Name="Targets" VerticalContentAlignment="Center" FontSize="14" Padding="8,4" AutomationProperties.Name="저장 위치"/>
+          </DockPanel>
+          <DockPanel Margin="0,14,0,0"><Button Name="Start" DockPanel.Dock="Right" Background="#007B9F" Foreground="White" BorderBrush="#006B8E" FontWeight="Bold" FontSize="16" Content="파일 준비하기"/>
+            <TextBlock Name="Destination" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="#526D78" Margin="3,0,12,0"/>
+          </DockPanel>
+        </StackPanel>
+      </ScrollViewer>
+      <DockPanel Name="Manage" Visibility="Collapsed">
+        <TextBlock DockPanel.Dock="Top" Text="채널별 저장 용량" FontSize="24" FontWeight="SemiBold"/>
+        <TextBlock DockPanel.Dock="Top" Text="각 채널의 콘텐츠 크기입니다. 예상 블록에는 채널별 공유 파일과 Dolphin에서 관측한 저장 데이터가 포함됩니다." TextWrapping="Wrap" Margin="0,6,0,12"/>
+        <WrapPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+          <Button Name="Verify" Content="PC 파일 검사" Margin="0,0,6,0"/><Button Name="Folder" Content="결과 폴더 열기" Margin="0,0,6,0"/><Button Name="Restore" Content="복원 기록 · 안내"/>
+        </WrapPanel>
+        <TextBlock Name="ManageMode" DockPanel.Dock="Bottom" Margin="2,9,0,0"/>
+        <DataGrid Name="Table" IsReadOnly="True" CanUserAddRows="False" AutoGenerateColumns="False" HeadersVisibility="Column"
+                  GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#E3ECEF" BorderBrush="#CBD9E0" AlternatingRowBackground="#F4F8FA" RowHeight="28">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="채널" Binding="{Binding Name}" Width="*"/>
+            <DataGridTextColumn Header="복원판 (MB)" Binding="{Binding Original, StringFormat=F2}" Width="110"/>
+            <DataGridTextColumn Header="한국어판 (MB)" Binding="{Binding Patched, StringFormat=F2}" Width="110"/>
+            <DataGridTextColumn Header="증감 (MB)" Binding="{Binding Change, StringFormat={}{0:+0.00;-0.00;0.00}}" Width="105"/>
+            <DataGridTextColumn Header="예상 블록" Binding="{Binding Blocks}" Width="85"/>
+          </DataGrid.Columns>
+        </DataGrid>
+      </DockPanel>
+    </Grid>
+  </DockPanel>
+</Window>

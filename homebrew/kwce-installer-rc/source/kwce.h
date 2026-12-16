@@ -4,7 +4,7 @@
 #include <gctypes.h>
 
 void say(const char *fmt, ...);
-int confirm(const char *what);
+int confirm(const char *what, const char *korean);
 /* Waits for A or B without printing anything: 1 = A, 0 = B or HOME, -1 = POWER / RESET. */
 int choose_ab(void);
 void wait_any(void);

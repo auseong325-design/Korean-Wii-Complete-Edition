@@ -628,6 +628,15 @@
    "home_ui": "home-ui-v9",
    "platform": "windows",
    "role": "experimental"
+  },
+  {
+   "profile": "dvd-test-v5",
+   "purpose": "Windows DVD forwarder test bed (16:9/4:3): kwce-rc-sd-v58 DVD set, no KDVD title; scripts/launch_dvd_test.py --profile dvd-test-v5 --menu",
+   "native_hook": "dvd-native-hook-v80",
+   "player_build": "build-v67",
+   "home_ui": "home-ui-v9",
+   "platform": "windows",
+   "role": "experimental"
   }
  ]
 }

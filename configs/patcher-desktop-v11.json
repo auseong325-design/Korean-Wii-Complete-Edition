@@ -1,0 +1,135 @@
+{
+  "package": "kwce-rc-sd-v55",
+  "channels": [
+    {
+      "name": "날씨 채널",
+      "original": 30381150,
+      "patched": 29270842,
+      "blocks": 231
+    },
+    {
+      "name": "뉴스 채널",
+      "original": 30511145,
+      "patched": 29100577,
+      "blocks": 254
+    },
+    {
+      "name": "모두의 투표 채널",
+      "original": 20936425,
+      "patched": 19249969,
+      "blocks": 151
+    },
+    {
+      "name": "Mii 콘테스트 채널",
+      "original": 22650947,
+      "patched": 21370331,
+      "blocks": 166
+    },
+    {
+      "name": "Wii의 방",
+      "original": 40012372,
+      "patched": 39593890,
+      "blocks": 312
+    },
+    {
+      "name": "닌텐도 채널",
+      "original": 20051428,
+      "patched": 20027012,
+      "blocks": 167
+    },
+    {
+      "name": "주소 설정 채널",
+      "original": 12743932,
+      "patched": 4931872,
+      "blocks": 39
+    },
+    {
+      "name": "인터넷 채널",
+      "original": 33081016,
+      "patched": 31348216,
+      "blocks": 277
+    },
+    {
+      "name": "커비 TV 채널",
+      "original": 24338504,
+      "patched": 24782208,
+      "blocks": 192
+    },
+    {
+      "name": "사진 프린트 채널",
+      "original": 14483940,
+      "patched": 15597876,
+      "blocks": 133
+    },
+    {
+      "name": "음식 배달 채널",
+      "original": 21605688,
+      "patched": 21442807,
+      "blocks": 170
+    },
+    {
+      "name": "Wii 스피크 채널",
+      "original": 7893529,
+      "patched": 7893964,
+      "blocks": 61
+    },
+    {
+      "name": "TV 가이드 채널",
+      "original": 30561795,
+      "patched": 29464996,
+      "blocks": 258
+    }
+  ],
+  "modes": {
+    "full": {
+      "bytes": 864143146,
+      "folder": "SD카드에 복사할 파일"
+    },
+    "gc": {
+      "bytes": 31919335,
+      "folder": "SD카드에 복사할 파일 (게임큐브·DVD)"
+    },
+    "standard": {
+      "bytes": 658956181,
+      "folder": "SD카드에 복사할 파일 (기본 채널)"
+    }
+  },
+  "blocks": 2411,
+  "additional_content": 207187019,
+  "observed_data": 17480128,
+  "totals": {
+    "original": {
+      "gross": 309251871,
+      "unique": 185894103,
+      "additional": 180647748,
+      "shared_count": 16
+    },
+    "patched": {
+      "gross": 294074560,
+      "unique": 216104686,
+      "additional": 207187019,
+      "shared_count": 30
+    }
+  },
+  "cache_sizes": {
+    "2533c9f55478fa60027726f268ba5a4408b65956fe2122edc556a9e0c709e7b7": 30385792,
+    "03d8fd558aa396787622a616b768752715da6d48bbdb6cac4b98a2a33848a305": 30515712,
+    "a3b405a9b5fe351be1e6c518011be9d128df9c223fdd8264512eddd64774f111": 20055872,
+    "289d057316a324e18de8411f98e54ee8bc45e2ece249133c29b44843ed8987ae": 20941056,
+    "ca2cb2cf215dc563f4a1e070892dfc211994755a824b88dc9ed7bec3f8fa4603": 22655232,
+    "d152646051442f8a93857f48e22ce9a615e0067c7b363f118f30f6fab56cf96f": 40041216,
+    "533ac68bc2b7267e52a18c48acf423c3f86c1e97641962d62a1991c630457d8c": 40017152,
+    "d68c0b3d7c23f0da69dce43f2c6e6acc4d5549dfb6d2f76022c47320c44a2f2a": 14488448,
+    "a91d2ed3cef2981e5e07b86b81f7c592c910b5350d9ad4382a7a4237f7a4ff1a": 23624832,
+    "52dcd94b1d2477149aad6cbe53b127b110a576c6f6c87269ccc616343bf545b2": 24358656,
+    "4118697cf461a3bdf4c4b39e8228fc1bdf01ac277f9c9d377c172ea8a003a7e8": 21961472,
+    "5c9fee70aac2a4be562d22d3a79d25b84013ba0549c8bdb9bb83ae6860e249bd": 33085504,
+    "e6fd8459f0127dd172ed813f91f3658b54f691179d622d0660bb9b15b0e343d8": 23854464,
+    "0330cfe6cad49881044f94d92745d421cf031212f065bd437c64f1bc52b3edc8": 7897920,
+    "d3b41225e424b924afe29e48c604fd013c0bfd91a82964379a1b94e52fc0ec53": 30566400,
+    "2a0d78f13ad7ca974efd92c5dd48cf20417bc5a8b03fefd7cf0b5d5b2f1418f3": 14488512,
+    "069e1e59e896eeb090a721fa877c4ae6a80fd85096ab185530961f0a53d6d798": 21609984,
+    "d830fa61dd39a005e01e712f840d2abe1a3215744e2ba40b8adc23094c09a85c": 12748288,
+    "fc0d46fe20055f4923520f2f283c76d01748ada1a6b2a7a7611c7a8c693578da": 20081728
+  }
+}

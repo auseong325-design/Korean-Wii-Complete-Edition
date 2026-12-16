@@ -1045,6 +1045,9 @@ def overlay(css=False,revision=2):
     names=['kwce_font.c','kwce_font.h','kwce_dvd.cpp','kwce_dvd.h']+(['kwce_home.cpp','kwce_home.h'] if revision>=2 else [])+(['kwce_trace.h'] if revision>=20 else [])+(['kwce_present.h']if revision>=21 else [])+(['kwce_sound.cpp','kwce_sound.h']if revision>=22 else [])
     files=[(f'source/kwce/{n}',f'{base}/source/kwce/{n}') for n in names]
     if revision>=2:files+=[(f'source/kwce/lyt/{n}',f'{base}/source/kwce/lyt/{n}') for n in LYT]
+    if 67 <= revision < 900:
+        optimized = {'source/kwce/kwce_home.cpp', 'source/kwce/lyt/Pane.cpp'}
+        files = [(dst, 'homebrew/kwce-dvd/r67/' + dst if dst in optimized else src) for dst, src in files]
     if revision==2:
         frozen={'kwce_home.cpp','lyt/WiiFont.cpp','lyt/WiiFont.h','lyt/Textbox.cpp'}
         files=[(dst,'homebrew/kwce-dvd/r2/'+dst if dst.removeprefix('source/kwce/')in frozen else src)for dst,src in files]

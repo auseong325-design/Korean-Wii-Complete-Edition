@@ -15,6 +15,7 @@ WiiLink Patcher처럼 단계별로 묻는다.
 이 도구는 아무것도 업로드하지 않는다.
 """
 import argparse
+import copy
 import hashlib
 import json
 import os
@@ -22,11 +23,13 @@ import shutil
 import string
 import sys
 import time
+import tempfile
 from pathlib import Path
 
 APP = Path(__file__).resolve().parent
 PKG = APP.parent
 OUT_NAMES = {'full': 'SD카드에 복사할 파일', 'gc': 'SD카드에 복사할 파일 (게임큐브·DVD)'}
+OUT_NAMES['standard'] = 'SD카드에 복사할 파일 (기본 채널)'
 CACHE_NAME = '받은 원본'
 WORK_NAME = '.작업 중 (지워도 됨)'
 LINE = '=' * 56
@@ -110,15 +113,23 @@ class Plan:
 
     def __init__(self, m, mode):
         self.mode = mode
-        if mode == 'full':
+        self.bases = m.get('bases', {})
+        self.sysmenu = m.get('sysmenu')
+        if mode in ('full', 'standard'):
             self.files = dict(m['files'])
         else:
             self.files = {k: v for k, v in m['files'].items() if k.startswith(GC_PREFIXES) or k in GC_FILES}
         self.extras = {}
+        if mode == 'standard':
+            # A fresh card should offer only editions that were actually prepared.
+            self.files = {k: r for k, r in self.files.items()
+                          if not Path(k).match('kwce-rc/*/korean-*.wad') and
+                          k not in ('kwce-rc/editions.txt', 'package-manifest.json', 'package-manifest.sha256')}
+            self.extras['kwce-rc/editions.txt'] = b'# Standard channel editions only.\n'
         if mode == 'gc':  # installer needs one package line; the legacy DVD line is remove-only
             pk = [l for l in packages_lines(m) if l.startswith('#') or l.startswith('dvd-player|')]
             self.extras['kwce-rc/packages.txt'] = ('\n'.join(pk) + '\n').encode()
-        self.size = sum(r['size'] for r in self.files.values())
+        self.size = sum(r['size'] for r in self.files.values()) + sum(map(len, self.extras.values()))
 
 
 def packages_lines(m):
@@ -135,8 +146,8 @@ def nand_usage():
 
 def usage_line(u):
     t = u['total']
-    return (f"Wii 저장 메모리 약 {round(t['blocks'], -1):,}블록(약 {round(t['bytes'] / 1e6, -1):.0f}MB, "
-            f"채널을 처음 실행한 뒤 생기는 데이터 포함)")
+    return (f"채널별 합계 {t['blocks']:,}블록(공유 파일을 채널마다 합산, "
+            f"Dolphin에서 관측한 데이터 포함)")
 
 
 def choose_mode(mode_arg, auto):
@@ -149,7 +160,9 @@ def choose_mode(mode_arg, auto):
         print(f'     {usage_line(u)}')
     print('  2. 게임큐브·DVD만 — 채널은 받지 않습니다 (받는 양 약 20MB, Wii 저장 메모리는 거의 안 씀)')
     print('  3. 원래대로 되돌리기 — 방법 안내와 SD 카드 확인 (아무것도 받거나 쓰지 않음)')
-    return {'1': 'full', '2': 'gc', '3': 'revert'}[ask('  번호를 고르고 Enter:', ['1', '2', '3'], '1', auto)]
+    print('  4. 기본 채널 — 지역별 대체판을 제외한 채널과 복원 파일')
+    return {'1': 'full', '2': 'gc', '3': 'revert', '4': 'standard'}[
+        ask('  번호를 고르고 Enter:', ['1', '2', '3', '4'], '1', auto)]
 
 
 # ------------------------------------------------------------------ drives
@@ -236,6 +249,23 @@ def choose_target(drives, sd_arg, auto):
 
 
 # ------------------------------------------------------------------ build
+def cache_space(plan, cache):
+    """Additional on-disk bytes for the pinned WADs needed by this partial build."""
+    try:
+        sizes = json.loads((APP / 'desktop.json').read_bytes())['cache_sizes']
+    except (OSError, KeyError, ValueError):
+        return 0
+    bases = {rec['base'] for rec in plan.files.values() if rec.get('base')}
+    if any(rec['mode'] != 'verbatim' for rec in plan.files.values()):
+        bases.add(plan.sysmenu)
+    need = 0
+    for name in bases:
+        size = sizes.get(plan.bases[name]['wad_sha256'], 0)
+        path = cache / (hashlib.sha1(name.encode()).hexdigest()[:16] + '.wad')
+        need += max(0, size - (path.stat().st_size if path.is_file() else 0))
+    return need
+
+
 def manifest(bundle):
     bundle = Path(bundle)
     m = json.loads((bundle / 'manifest.json').read_bytes())
@@ -245,7 +275,10 @@ def manifest(bundle):
 
 
 def file_ok(p, rec):
-    return p.is_file() and p.stat().st_size == rec['size'] and sha(p.read_bytes()) == rec['sha256']
+    if not p.is_file() or p.stat().st_size != rec['size']:
+        return False
+    with p.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest() == rec['sha256']
 
 
 def output_ok(out, plan):
@@ -266,7 +299,7 @@ def apply_plan(bundle, work, cache, plan, log):
     for rel, rec in plan.files.items():
         toks = list(rec.get('dict', [])) + [t for c in rec.get('contents', []) for t in c.get('dict', [])]
         for t in toks:
-            if t.startswith('file:') and t[5:] not in plan.files:
+            if t.startswith('file:') and t[5:] not in plan.files and not (work / t[5:]).is_file():
                 raise ValueError(f'{rel}: needs {t[5:]} in the same plan')
     bases = pp.Bases(cache, m['bases'], log)
     original = pp.build_base
@@ -278,7 +311,8 @@ def apply_plan(bundle, work, cache, plan, log):
 
 
 def _apply_files(pp, bundle, work, plan, m, bases, log):
-    dicts = pp.Dicts(pp.Wad(pp._base_bytes(bases, m['sysmenu'])), work)
+    needs_system = any(rec['mode'] != 'verbatim' for rec in plan.files.values())
+    dicts = pp.Dicts(bases.wad(m['sysmenu']), work) if needs_system else None
     order = sorted(plan.files.items(), key=lambda kv: (pp._needs_files(kv[1]), kv[1]['mode'] == 'wad',
                                                        kv[1].get('base') or '', kv[0]))
     for done, (rel, rec) in enumerate(order, 1):
@@ -352,55 +386,77 @@ def build(bundle, out, cache, plan, auto, apply=None):
     """Make out/ (reusing a complete earlier result)."""
     apply = apply or apply_plan
     print('[3단계] 다운로드·패치')
-    if out.exists() and any(out.iterdir()):
-        print('  이 폴더에 이미 만든 파일이 있어 확인하는 중...')
-        if output_ok(out, plan):
-            print('  이전에 만든 파일이 그대로 맞습니다. 다시 만들지 않습니다.')
-            return
-        print(f'  "{out.name}" 폴더가 이번 묶음과 다릅니다(다른 판이거나 바뀐 파일).')
-        if ask('  1. 지우고 새로 만들기  2. 그만두기:', ['1', '2'], '1', auto) != '1':
-            raise Quit('그만뒀습니다. 아무것도 바꾸지 않았습니다.')
-        shutil.rmtree(out)
-    work = out.parent / WORK_NAME
+    remaining = copy.copy(plan)
+    remaining.files = {rel: rec for rel, rec in plan.files.items() if not file_ok(out / rel, rec)}
+    remaining.extras = {rel: data for rel, data in plan.extras.items()
+                        if not (out / rel).is_file() or (out / rel).read_bytes() != data}
+    if not remaining.files and not remaining.extras:
+        print('  이전에 만든 파일이 그대로 맞습니다. 다시 만들지 않습니다.')
+        return
+    missing = len(remaining.files)
+    kept = len(plan.files) - missing
+    print(f'  확인한 파일 {kept}개를 재사용합니다. 준비할 파일 {missing}개.')
+    if out.exists() and any((out / rel).exists() for rel in (*remaining.files, *remaining.extras)):
+        if ask('  1. 다른 파일만 다시 만들기  2. 그만두기:', ['1', '2'], '1', auto) != '1':
+            raise Quit('그만뒀습니다.')
     try:
-        if work.exists():
-            shutil.rmtree(work)                   # 이전에 실패한 실행의 임시 폴더(이 도구가 만든 것)
         out.parent.mkdir(parents=True, exist_ok=True)
+        need = sum(r['size'] for r in remaining.files.values()) + sum(map(len, remaining.extras.values()))
+        cache_root = Path(cache).absolute()
+        cache_bytes = cache_space(remaining, cache_root)
+        while not cache_root.exists():
+            cache_root = cache_root.parent
+        if cache_root.stat().st_dev == out.parent.stat().st_dev:
+            need += cache_bytes
+        elif shutil.disk_usage(cache_root).free < cache_bytes:
+            raise Quit(f'받은 원본을 저장할 공간이 부족합니다. 추가로 {gb(cache_bytes)}가 필요합니다.')
+        if shutil.disk_usage(out.parent).free < need:
+            raise Quit(f'이 PC의 저장 공간이 부족합니다. 작업 파일에 {gb(need)}가 필요합니다.')
+        with tempfile.TemporaryDirectory(prefix='.kwce-', dir=out.parent) as tmp:
+            stage = Path(tmp) / 'files'
+            stage.mkdir()
+            # Delta recipes may reference an earlier output. Stage only the verified dependencies.
+            for rec in remaining.files.values():
+                for row in (rec, *rec.get('contents', [])):
+                    for token in row.get('dict', []):
+                        if not token.startswith('file:'):
+                            continue
+                        rel = token[5:]
+                        if rel not in plan.files:
+                            raise Quit(f'패치에 필요한 파일이 구성에 없습니다: {rel}')
+                        if rel not in remaining.files and not (stage / rel).exists():
+                            (stage / rel).parent.mkdir(parents=True, exist_ok=True)
+                            shutil.copyfile(out / rel, stage / rel)
+            apply(bundle, stage, cache, remaining, Progress(missing))
+            if not out.exists():
+                stage.rename(out)
+            else:
+                for rel in (*remaining.files, *remaining.extras):
+                    (out / rel).parent.mkdir(parents=True, exist_ok=True)
+                    os.replace(stage / rel, out / rel)
     except PermissionError:
         raise Quit(PERMISSION_HELP.format(where=out.parent))
-    need = plan.size + (450e6 if plan.mode == 'full' else 25e6) + 50e6
-    free = shutil.disk_usage(out.parent).free
-    if free < need:
-        raise Quit(f'이 PC의 저장 공간이 부족합니다(필요 약 {gb(need)}, 남음 {gb(free)}). '
-                   '공간을 비우거나 여유 있는 드라이브에 압축을 풀어 다시 실행하세요.')
-    if plan.mode == 'full':
-        print('  닌텐도 업데이트 서버와 WiiLink 서버에서 원본을 받아 패치합니다.')
-        print('  처음에는 약 430MB를 받아 몇 분 걸립니다. 받은 원본은 다음에 다시 쓰입니다.')
-    else:
-        print('  닌텐도 업데이트 서버에서 시스템 메뉴 원본(약 20MB)을 받아 필요한 파일을 만듭니다.')
-    try:
-        apply(bundle, work, cache, plan, Progress(len(plan.files)))
     except Exception as e:
-        print()
-        shutil.rmtree(work, ignore_errors=True)
-        if isinstance(e, PermissionError):
-            raise Quit(PERMISSION_HELP.format(where=out.parent))
         if is_network_error(e):
-            raise Quit(f'서버에 연결하지 못했습니다({type(e).__name__}). 인터넷 연결을 확인하고 다시 실행하세요. '
-                       '이미 받은 원본은 남아 있어 다시 받지 않습니다.')
-        raise Quit(str(e))
-    if out.exists():
-        out.rmdir()
-    work.rename(out)
-    print(f'  모든 파일({len(plan.files)}개)의 해시가 맞습니다.')
+            raise Quit(f'서버에 연결하지 못했습니다({type(e).__name__}). 연결을 확인하고 다시 실행하세요.')
+        raise Quit(str(e)) from e
+    print(f'  모든 파일({len(plan.files) + len(plan.extras)}개)을 확인했습니다.')
 
 
 # ------------------------------------------------------------------ copy to SD
 def write_checked(dst, data):
     dst.parent.mkdir(parents=True, exist_ok=True)
-    dst.write_bytes(data)
-    if dst.read_bytes() != data:
-        raise Quit(f'SD 카드에 쓴 파일을 다시 읽었더니 다릅니다: {dst}. 카드 상태를 확인하세요.')
+    if dst.is_file() and dst.stat().st_size == len(data) and dst.read_bytes() == data:
+        return
+    with tempfile.NamedTemporaryFile(dir=dst.parent, prefix='.kwce-', delete=False) as tmp:
+        staged = Path(tmp.name)
+    try:
+        staged.write_bytes(data)
+        if staged.read_bytes() != data:
+            raise Quit(f'SD 카드에 쓴 파일을 다시 읽었더니 다릅니다: {dst}. 카드 상태를 확인하세요.')
+        os.replace(staged, dst)
+    finally:
+        staged.unlink(missing_ok=True)
 
 
 def copy_to(out, target, plan, auto):
@@ -424,6 +480,9 @@ def _copy_to(out, target, plan, auto):
     print('  SD 카드에 이미 있는 파일을 확인하는 중...')
     todo, same = [], 0
     for rel, rec in sorted(plan.files.items()):
+        if (plan.mode == 'gc' and rel == 'kwce-rc/editions.txt' and (target / rel).is_file()
+                and (target / 'kwce-rc/forecast/korean.wad').is_file()):
+            continue
         if file_ok(target / rel, rec):
             same += 1
         else:
@@ -434,22 +493,35 @@ def _copy_to(out, target, plan, auto):
     print(f'  새로 쓸 파일 {len(todo)}개({gb(need)}), 이미 같은 파일 {same}개'
           + (f', 새 판으로 바꿀 파일 {replace}개' if replace else ''))
     print('  SD 카드의 다른 파일은 지우지 않습니다.')
-    if need > free:
-        raise Quit(f'SD 카드 공간이 부족합니다(필요 {gb(need)}, 남음 {gb(free)}). 공간을 비운 뒤 다시 실행하세요. '
+    # During replacement both files coexist until the new copy passes readback.
+    peak = growth = 0
+    for rel, rec, exists in todo:
+        peak = max(peak, growth + rec['size'])
+        growth += rec['size'] - ((target / rel).stat().st_size if exists else 0)
+    if peak > free:
+        raise Quit(f'SD 카드 공간이 부족합니다(필요 {gb(peak)}, 남음 {gb(free)}). 공간을 비운 뒤 다시 실행하세요. '
                    f'만든 파일은 "{out}"에 있습니다.')
     if todo and ask('  1. 복사하기  2. 복사하지 않기:', ['1', '2'], '1', auto) != '1':
         return False
     for n, (rel, rec, _) in enumerate(todo, 1):
         dst = target / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(out / rel, dst)
-        if not file_ok(dst, rec):
-            raise Quit(f'SD 카드에 쓴 파일을 다시 읽었더니 다릅니다: {rel}. 카드 상태를 확인하세요.')
+        with tempfile.NamedTemporaryFile(dir=dst.parent, prefix='.kwce-', delete=False) as tmp:
+            staged = Path(tmp.name)
+        try:
+            shutil.copyfile(out / rel, staged)
+            if not file_ok(staged, rec):
+                raise Quit(f'SD 카드에 쓴 파일을 다시 읽었더니 다릅니다: {rel}. 카드 상태를 확인하세요.')
+            os.replace(staged, dst)
+        finally:
+            staged.unlink(missing_ok=True)
         print(f'\r  [{"#" * (n * 30 // len(todo)):<30}] {n * 100 // len(todo):3d}%', end='', flush=True)
     if todo:
         print()
     for rel, data in plan.extras.items():
         dst = target / rel
+        if rel == 'kwce-rc/editions.txt' and dst.is_file():
+            continue                              # retain alternative editions already on the card
         if rel == 'kwce-rc/packages.txt' and dst.is_file() and (target / 'kwce-rc/forecast/korean.wad').is_file():
             continue                              # a full KWCE card keeps its full channel list
         write_checked(dst, data)
@@ -537,7 +609,7 @@ def finish(out, target, copied, plan, auto):
         print('  (그 카드의 Priiloader 설정을 지키는 파일을 그때 만듭니다. 이미 만든 파일은 다시 받지 않습니다.)')
     print('  다음 할 일 (Wii):')
     print('    1. SD 카드를 Wii에 꽂고 홈브류 채널 → KWCE Channel Installer')
-    if plan.mode == 'full':
+    if plan.mode != 'gc':
         print('    2. +(START) → 1 = 전체 설치')
         u = nand_usage()
         if u:
@@ -551,7 +623,7 @@ def finish(out, target, copied, plan, auto):
     if any(rel.startswith('kwce-rc/menu/') for rel in plan.files):
         print('    (선택) Wii 설정의 게임큐브 메모리 카드 그림: 설치 도구에서 -(GC L) → +(START) → 1.')
         print('    시스템 메뉴 파일 하나를 테마처럼 바꿉니다(Priiloader 필요, 같은 화면의 2로 되돌리기).')
-    if plan.mode == 'full':
+    if plan.mode != 'gc':
         print()
         print('  권장 홈브류: sntp — Wii 시계를 인터넷 시간에 맞춥니다.')
         print('    날씨·뉴스·투표·Mii 콘테스트가 연결 오류(예: NEWS000006)를 내면 먼저 실행하세요.')
@@ -559,8 +631,8 @@ def finish(out, target, copied, plan, auto):
     print('  자세한 설명·되돌리는 방법: README-ko.txt (또는 이 패처의 3번)')
     if sys.platform == 'win32' and not auto:
         while True:
-            choices = (['1'] if plan.mode == 'full' else []) + ['2', '3']
-            menu = ('  1. sntp 받는 곳 열기(웹 브라우저)  ' if plan.mode == 'full' else '  ') + '2. 폴더 열고 닫기  3. 그냥 닫기:'
+            choices = (['1'] if plan.mode != 'gc' else []) + ['2', '3']
+            menu = ('  1. sntp 받는 곳 열기(웹 브라우저)  ' if plan.mode != 'gc' else '  ') + '2. 폴더 열고 닫기  3. 그냥 닫기:'
             pick = ask(menu, choices, '3', auto)
             if pick == '1':
                 open_url(SNTP_URL)
@@ -591,11 +663,12 @@ def main(argv=None):
     ap.add_argument('--bundle', default=str(PKG / 'bundle'))
     ap.add_argument('--out', help='결과 폴더 (기본: 꾸러미 폴더 안)')
     ap.add_argument('--cache', default=str(PKG / CACHE_NAME))
-    ap.add_argument('--mode', choices=['full', 'gc', 'revert'],
+    ap.add_argument('--mode', choices=['full', 'standard', 'gc', 'revert'],
                     help='full = 채널 전체 + 게임큐브·DVD, gc = 게임큐브·DVD만, revert = 되돌리는 방법')
     ap.add_argument('--sd', help='SD 카드 드라이브(예: E:) 또는 none(이 폴더에만 저장)')
     ap.add_argument('--yes', action='store_true', help='묻지 않고 기본값으로 진행')
     ap.add_argument('--answers', help='고를 번호를 차례로 미리 지정(쉼표로 구분, 화면에는 입력한 것처럼 보임)')
+    ap.add_argument('--verify', action='store_true', help='선택한 구성의 PC 결과 파일을 읽고 해시를 확인합니다')
     a = ap.parse_args(argv)
     auto = a.yes or not sys.stdin or not sys.stdin.isatty()
     if a.answers:
@@ -617,17 +690,29 @@ def main(argv=None):
     try:
         if not (bundle / 'manifest.json').is_file():
             raise Quit(f'패치 묶음을 찾지 못했습니다: {bundle}. zip의 압축을 모두 푼 뒤 실행하세요.')
-        m = manifest(bundle)
         mode = choose_mode(a.mode, auto)
         print()
         if mode == 'revert':
-            revert_guide(choose_target(find_drives(), a.sd, auto))
+            revert_guide(choose_target([] if a.sd else find_drives(), a.sd, auto))
             if sys.platform == 'win32' and not auto:
                 ask('  Enter 키를 누르면 닫습니다.', [''], '', auto)
             return 0
+        if sha((bundle / 'manifest.json').read_bytes()) != (bundle / 'manifest.sha256').read_text().strip():
+            raise Quit('패치 묶음 manifest가 손상됐습니다.')
+        m = manifest(bundle)
+        if not file_ok(bundle / 'files/kwce-rc/packages.txt', m['files']['kwce-rc/packages.txt']):
+            raise Quit('채널 목록이 묶음과 다릅니다.')
         plan = Plan(m, mode)
         out = Path(a.out) if a.out else PKG / OUT_NAMES[plan.mode]
-        target = choose_target(find_drives(), a.sd, auto)
+        if a.verify:
+            problems = [rel for rel, rec in plan.files.items() if not file_ok(out / rel, rec)]
+            problems.extend(rel for rel, data in plan.extras.items()
+                            if not (out / rel).is_file() or (out / rel).read_bytes() != data)
+            for rel in problems:
+                print(f'  확인 필요 · {rel}')
+            print(f'PC 결과 검사 완료 · 대상 {len(plan.files) + len(plan.extras)}개, 누락 또는 변경 {len(problems)}개')
+            return int(bool(problems))
+        target = choose_target([] if a.sd else find_drives(), a.sd, auto)
         print()
         build(bundle, out, cache, plan, auto)
         print()

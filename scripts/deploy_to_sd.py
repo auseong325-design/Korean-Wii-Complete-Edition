@@ -22,8 +22,12 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 def main():
-    ap=argparse.ArgumentParser();ap.add_argument('package');ap.add_argument('--drive',required=True);ap.add_argument('--dry-run',action='store_true');args=ap.parse_args()
+    ap=argparse.ArgumentParser();ap.add_argument('package');ap.add_argument('--drive',required=True);ap.add_argument('--dry-run',action='store_true')
+    ap.add_argument('--standard', action='store_true', help='deploy the PC patcher basic channel set from a verified RC package')
+    args=ap.parse_args()
     if not re.fullmatch(r'[a-z0-9-]+',args.package):raise SystemExit('Invalid package name')
+    if args.standard and not re.fullmatch(r'kwce-rc-sd-v\d+', args.package):
+        raise SystemExit('--standard requires an RC package')
     src=ROOT/'workspace/hardware'/args.package
     if args.package in ('kwce-dvd-player-trace-v1','kwce-dvd-player-trace-v2','kwce-dvd-player-trace-v3','kwce-dvd-player-trace-v4','kwce-dvd-player-trace-v5','kwce-dvd-player-trace-v6'):
         from kwce.dvd_player_trace_sd import verify_card, sd_files as verify_trace
@@ -223,6 +227,8 @@ def main():
         from deploy_channel_package import deploy
         record=json.loads((src/'package-manifest.json').read_text(encoding='utf-8'))
         verifier=verify_rc
+        if args.standard and not record.get('priiloader_merge'):
+            raise SystemExit('Standard deployment needs card-specific disc profiles')
         if record.get('priiloader_merge'):
             current=card/'apps/Priiloader/hacks_hash.ini'
             if not current.is_file():raise SystemExit('RC3+ needs the card Priiloader file apps/Priiloader/hacks_hash.ini')
@@ -232,14 +238,28 @@ def main():
             stage=PRIVATE/f'rc-priiloader-{args.package}-{n}';stage.mkdir(parents=True)
             base=current.read_bytes();(stage/'card-hacks_hash.ini').write_bytes(base)
             generated=[]
+            merge = merge_disc_profile
+            if args.standard:
+                from kwce.priiloader_profile import build_profile
+                merge = build_profile
             for mode in('gc-only','gc-dvd'):
-                merged=merge_disc_profile(base,(src/'kwce-rc/priiloader'/FRAGMENT.format(mode)).read_bytes())
+                merged=merge(base,(src/'kwce-rc/priiloader'/FRAGMENT.format(mode)).read_bytes())
                 (stage/f'{mode}.ini').write_bytes(merged)
                 generated.append((stage/f'{mode}.ini',f'kwce-rc/priiloader/{mode}.ini'))
                 print(f'  Priiloader {mode}: {len(merged)} B (card file {len(base)} B, its other hacks kept)')
             print(f'  stage: {stage.relative_to(ROOT).as_posix()}')
             def verifier(package):
                 rec,files=verify_rc(package)
+                if args.standard:
+                    from kwce.patcher_wizard import Plan
+                    payload = {item['path']: {'size': item['bytes']} for item in rec['sd_files']}
+                    plan = Plan({'files': payload}, 'standard')
+                    files = [(path, rel) for path, rel in files if rel in plan.files]
+                    for rel, data in plan.extras.items():
+                        path = stage / rel
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        path.write_bytes(data)
+                        files.append((path, rel))
                 return rec,files+generated
         deploy(src,card,args.dry_run,verifier=verifier)
         return

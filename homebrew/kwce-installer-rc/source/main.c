@@ -44,9 +44,10 @@
 #include <unistd.h>
 
 #include "kwce.h"
+#include "ui.h"
 
 #define BASE "sd:/kwce-rc"
-#define VERSION "1.0.10"
+#define VERSION "1.0.13"
 #define MAX_PKG 24
 #define CHUNK (64 * 1024)
 #define ALIGN64(x) (((x) + 63) & ~63u)
@@ -103,7 +104,6 @@ static int npkg;
 static edition eds[MAX_ED];
 static int ned;
 static int sel_ed[MAX_PKG];   /* build install uses: 0 = standard Korean build, n = edition n of the package */
-static void *xfb;
 static GXRModeObj *mode;
 static FILE *logfile;
 static int cios_ok;
@@ -118,7 +118,10 @@ void say(const char *fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
-    vprintf(fmt, ap);
+    char message[1536];
+    vsnprintf(message, sizeof message, fmt, ap);
+    for (char *p=message; *p; p++) if (*p=='\r') *p='\n';
+    ui_log_append(message);
     va_end(ap);
     if (logfile) {
         va_start(ap, fmt);
@@ -140,7 +143,6 @@ static void log_only(const char *fmt, ...)
 
 /* ---- input ------------------------------------------------------------ */
 
-enum { K_NONE, K_UP, K_DOWN, K_A, K_B, K_INSTALL, K_RESTORE, K_ALL, K_DISC, K_EXIT, K_SYS, K_LEFT, K_RIGHT };
 
 /* POWER / RESET only set a flag; the main loop acts on it between steps. */
 static void on_power(void) { power_req = 1; }
@@ -188,11 +190,29 @@ static int read_key(void)
         WPAD_ScanPads();
         PAD_ScanPads();
         u32 w = 0;
-        for (int i = 0; i < 4; i++) w |= WPAD_ButtonsDown(i);
+        int pointing = -1, point_key = K_NONE;
+        for (int i = 0; i < 4; i++) {
+            u32 down = WPAD_ButtonsDown(i);
+            w |= down;
+            WPADData *data = WPAD_Data(i);
+            if (data && data->ir.valid && (pointing < 0 || (down & WPAD_BUTTON_A))) {
+                pointing = i;
+                if (down & WPAD_BUTTON_A) {
+                    point_key = ui_pointer((int)data->ir.x, (int)data->ir.y);
+                    break;
+                }
+            }
+        }
+        if (pointing >= 0) {
+            ir_t *ir = &WPAD_Data(pointing)->ir;
+            ui_pointer((int)ir->x, (int)ir->y);
+        } else ui_pointer(-1,-1);
         u32 g = PAD_ButtonsDown(0);
         VIDEO_WaitVSync();
         if ((w & WPAD_BUTTON_UP) || (g & PAD_BUTTON_UP)) return K_UP;
         if ((w & WPAD_BUTTON_DOWN) || (g & PAD_BUTTON_DOWN)) return K_DOWN;
+        if (point_key) return point_key;
+        if (pointing>=0 && (w & WPAD_BUTTON_A) && !(g & PAD_BUTTON_A)) continue;
         if ((w & WPAD_BUTTON_A) || (g & PAD_BUTTON_A)) return K_A;
         if ((w & WPAD_BUTTON_B) || (g & PAD_BUTTON_B)) return K_B;
         if ((w & WPAD_BUTTON_1) || (g & PAD_BUTTON_X)) return K_INSTALL;
@@ -205,19 +225,30 @@ static int read_key(void)
     }
 }
 
+static int message_key(const char *left, int leftkey, const char *right, int rightkey)
+{
+    ui_log_show(left,leftkey,right,rightkey);
+    for (;;) {
+        int k = read_key();
+        if (k != K_UP && k != K_DOWN) return k;
+        if (ui_scroll(k == K_UP ? 1 : -1)) ui_log_show(left,leftkey,right,rightkey);
+    }
+}
+
 int choose_ab(void)
 {
     for (;;) {
-        int k = read_key();
+        int k = message_key("A   계속",K_A,"B   취소",K_B);
         if (k == K_A) return 1;
         if (k == K_B || k == K_EXIT) return 0;
         if (k == K_SYS) return -1;
     }
 }
 
-int confirm(const char *what)
+int confirm(const char *what, const char *korean)
 {
-    say("\n  %s\n  Press A to continue, B to cancel.\n", what);
+    log_only("\n  %s\n  Press A to continue, B to cancel.\n", what);
+    ui_log_append(korean);
     return choose_ab() > 0;
 }
 
@@ -225,7 +256,7 @@ int confirm(const char *what)
 int read_choice(void)
 {
     for (;;) {
-        int k = read_key();
+        int k = message_key("1   그림 설치",K_INSTALL,"2   원래 그림 복원",K_RESTORE);
         if (k == K_INSTALL) return 1;
         if (k == K_RESTORE) return 2;
         if (k == K_B || k == K_EXIT || k == K_SYS) return -1;
@@ -234,8 +265,8 @@ int read_choice(void)
 
 void wait_any(void)
 {
-    say("\n  Press any button.\n");
-    read_key();
+    log_only("\n  Press any button.\n");
+    message_key("A   확인",K_A,"B   돌아가기",K_B);
 }
 
 /* ---- title queries ------------------------------------------------------ */
@@ -347,6 +378,9 @@ static int release_of(const char *v)
     if (strcmp(v, "1.0.8") == 0) return FINAL_1_0 + 8;
     if (strcmp(v, "1.0.9") == 0) return FINAL_1_0 + 9;
     if (strcmp(v, "1.0.10") == 0) return FINAL_1_0 + 10;
+    if (strcmp(v, "1.0.11") == 0) return FINAL_1_0 + 11;
+    if (strcmp(v, "1.0.12") == 0) return FINAL_1_0 + 12;
+    if (strcmp(v, "1.0.13") == 0) return FINAL_1_0 + 13;
     return strcmp(v, "1.0") == 0 ? FINAL_1_0 : 0;
 }
 
@@ -367,6 +401,9 @@ static const char *rel_name(int n)
     else if (n == FINAL_1_0 + 8) snprintf(b, sizeof buf[0], "1.0.8");
     else if (n == FINAL_1_0 + 9) snprintf(b, sizeof buf[0], "1.0.9");
     else if (n == FINAL_1_0 + 10) snprintf(b, sizeof buf[0], "1.0.10");
+    else if (n == FINAL_1_0 + 11) snprintf(b, sizeof buf[0], "1.0.11");
+    else if (n == FINAL_1_0 + 12) snprintf(b, sizeof buf[0], "1.0.12");
+    else if (n == FINAL_1_0 + 13) snprintf(b, sizeof buf[0], "1.0.13");
     else snprintf(b, sizeof buf[0], "RC%d", n);
     return b;
 }
@@ -709,7 +746,7 @@ static int verify_installed(int i, const identity *want, const char *what)
 
 static void new_screen(void)
 {
-    printf("\x1b[2J\x1b[1;0H");
+    ui_log_reset("작업 기록");
 }
 
 /* Folds text into lines of at most WRAP_COLS columns. col is the column where the text starts and
@@ -761,7 +798,8 @@ static int allow_overwrite(int i, const identity *w)
     say("  The console has v%d of this channel; this WAD has v%u.\n"
         "  The console may refuse to replace a newer version, so the installed\n"
         "  contents are removed first. Save data is kept.\n", have, (unsigned)w->version);
-    if (!confirm("Remove the installed contents and continue?")) return -1;
+    if (!confirm("Remove the installed contents and continue?",
+                 "현재 설치된 콘텐츠를 지우고 계속할까요?")) return -1;
     remove_title(pkgs[i].tid);
     return 0;
 }
@@ -811,9 +849,12 @@ static int do_install(int i, int quiet)
             "  will not start it.\n", region_name(want->region), area_text());
     if (st[i].installed && st[i].inst.fp == want->fp) {
         say("  This console already has %s.\n", ed ? "this edition" : "the Korean build of this package");
-        if (quiet || !confirm("Reinstall it anyway (repair)?")) return 0;
+        if (quiet || !confirm("Reinstall it anyway (repair)?",
+                 "같은 판이 설치되어 있습니다. 복구를 위해 다시 설치할까요?")) return 0;
     } else if (!quiet && !confirm(ed ? "Install this edition? Do not power off during installation."
-                                     : "Install the Korean channel? Do not power off during installation.")) {
+                                     : "Install the Korean channel? Do not power off during installation.",
+                                  ed ? "선택한 판본을 설치할까요? 설치 중에는 전원을 끄지 마세요."
+                                     : "한국어 채널을 설치할까요? 설치 중에는 전원을 끄지 마세요.")) {
         return 0;
     }
     if (record_state(p) < 0) {
@@ -858,7 +899,8 @@ static int do_restore(int i, int quiet)
             wait_any();
             return 0;
         }
-        if (!confirm("Install the original channel anyway?")) return 0;
+        if (!confirm("Install the original channel anyway?",
+                 "설치 기록이 없습니다. SD에 있는 원래 판을 설치할까요?")) return 0;
         before = 1;
     }
     if (before == 0) {
@@ -868,7 +910,8 @@ static int do_restore(int i, int quiet)
             if (!quiet) wait_any();
             return 0;
         }
-        if (!quiet && !confirm("Remove the channel (save data is kept)?")) return 0;
+        if (!quiet && !confirm("Remove the channel (save data is kept)?",
+                 "채널을 지우고 설치 전 상태로 돌아갈까요? 저장 데이터는 남습니다.")) return 0;
         remove_title(p->tid);
         scan_one(i);
         if (st[i].installed) {
@@ -886,8 +929,10 @@ static int do_restore(int i, int quiet)
         }
         if (st[i].installed && st[i].inst.fp == files[i].original.fp) {
             say("  The original channel of this package is already installed.\n");
-            if (quiet || !confirm("Reinstall the original anyway (repair)?")) return 0;
-        } else if (!quiet && !confirm("Reinstall the original channel?")) {
+            if (quiet || !confirm("Reinstall the original anyway (repair)?",
+                 "원래 판이 이미 설치되어 있습니다. 복구를 위해 다시 설치할까요?")) return 0;
+        } else if (!quiet && !confirm("Reinstall the original channel?",
+                 "SD에 있는 원래 채널로 복원할까요?")) {
             return 0;
         }
         if (allow_overwrite(i, &files[i].original) < 0) { if (!quiet) wait_any(); return -1; }
@@ -922,9 +967,11 @@ static void do_delete(int i)
         "  Save data stays on the console.\n"
         "  Restore is a separate action and depends on the saved record\n"
         "  and the original package available on the SD card.\n");
-    if (!confirm("Delete this channel from the console?")) return;
+    if (!confirm("Delete this channel from the console?",
+                 "이 본체에서 채널을 삭제할까요? 다음 화면에서 한 번 더 확인합니다.")) return;
     say("\n== Step 3 of 3: Final confirmation\n  Channel: %s\n", p->name);
     say("  Press -(GC L) to delete. Any other button cancels.\n");
+    ui_log_show("− / L   삭제 확정",K_NONE,"B   취소",K_B);
     if (read_key() != K_DISC) {
         say("  Cancelled. Nothing changed.\n");
         return;
@@ -989,21 +1036,25 @@ static void do_all(int bulk)
     if (bulk != BULK_RESTORE) say_names("  Channels:", list);
     if (!confirm(fold(question, sizeof question,
                       bulk == BULK_RESTORE ? "Restore every listed channel to its pre-KWCE state?"
-                      : "Install these Korean channels now? Do not power off during installation.", 2))) return;
+                      : "Install these Korean channels now? Do not power off during installation.", 2),
+                 bulk == BULK_RESTORE ? "목록에 있는 채널 전체를 설치 전 상태로 복원할까요?"
+                                      : "표시된 한국어 채널을 설치할까요? 설치 중에는 전원을 끄지 마세요.")) return;
     if (n_exp) {
         char names[320] = "";
         for (int i = 0; i < npkg; i++)
             if (pkgs[i].experimental && st[i].state != ST_NA && st[i].state != ST_LATEST)
                 add_name(names, sizeof names, pkgs[i].name);
         say_names("\n  Experimental (not fully verified in emulator tests):", names);
-        include_exp = confirm("Also install the experimental channel(s)? (B = skip them)");
+        include_exp = confirm("Also install the experimental channel(s)? (B = skip them)",
+                 "시험판 채널도 설치할까요? B를 누르면 시험판은 건너뜁니다.");
     }
     if (n_unknown) {
         char names[320] = "";
         for (int i = 0; i < npkg; i++)
             if (unknown_state(st[i].state)) add_name(names, sizeof names, pkgs[i].name);
         say_names("\n  Versions this tool does not know:", names);
-        include_unknown = confirm("Replace them with this package's Korean builds? (B = keep them)");
+        include_unknown = confirm("Replace them with this package's Korean builds? (B = keep them)",
+                 "확인할 수 없는 판을 이 묶음의 한국어판으로 바꿀까요? B를 누르면 그대로 둡니다.");
     }
     for (int i = 0; i < npkg; i++) {
         if (power_req || reset_req) {
@@ -1049,79 +1100,134 @@ static void do_all(int bulk)
     wait_any();
 }
 
+static const struct { const char *id, *name; } channel_names[] = {
+    {"forecast","날씨 채널"}, {"news","뉴스 채널"}, {"votes","모두의 투표"}, {"mii-contest","Mii 콘테스트"},
+    {"wiiroom","Wii의 방"}, {"nintendo","닌텐도 채널"}, {"personal-data","주소 설정"}, {"internet","인터넷 채널"},
+    {"kirbytv","커비 TV"}, {"photoprints","사진 프린트"}, {"food","음식 배달"}, {"wiispeak","Wii 스피크"},
+    {"dvd-player","이전 DVD 채널"}, {"tvguide","TV 가이드"}
+};
+
+static int icon_for(int i)
+{
+    for (unsigned n=0; n<sizeof channel_names/sizeof channel_names[0]; n++)
+        if (!strcmp(channel_names[n].id,pkgs[i].id)) return (int)n;
+    return -1;
+}
+
+static const char *channel_name(int i)
+{
+    int n=icon_for(i);
+    return n<0 ? pkgs[i].name : channel_names[n].name;
+}
+
+static const char *status_name(int i)
+{
+    static const char *const labels[ST_COUNT] = {
+        "이 본체에서 사용 불가","미설치","한국어판 · 최신","업데이트 가능","원래 판",
+        "더 최신 판","다른 한국어판","다른 판"
+    };
+    return labels[st[i].state];
+}
+
+typedef struct { const char *label, *hint; int key; } choice;
+
+/* A follows the highlighted row. Physical shortcuts retain their original actions. */
+static int pick_menu(const char *title, const char *summary, const choice *rows, int count, int sel)
+{
+    for (;;) {
+        ui_begin(title,"관리 메뉴");
+        ui_caption(120,summary);
+        for (int i=0;i<count;i++)
+            ui_option(170+60*i,rows[i].label,rows[i].hint,i==sel,K_ITEM+i);
+        ui_button(30,182,"A   선택",K_A); ui_button(428,182,"B   돌아가기",K_B);
+        ui_show();
+        int k=read_key();
+        if (k==K_UP) sel=(sel+count-1)%count;
+        else if (k==K_DOWN) sel=(sel+1)%count;
+        else if (k>=K_ITEM && k<K_ITEM+count) return rows[k-K_ITEM].key;
+        else if (k==K_A) return rows[sel].key;
+        else if (k==K_B || k==K_EXIT || k==K_SYS) return k;
+        else for (int i=0;i<count;i++) if (k==rows[i].key) return k;
+    }
+}
+
 static void bulk_menu(void)
 {
-    int c[ST_COUNT];
+    static const choice choices[] = {
+        {"업데이트할 채널만 설치","A",K_A}, {"전체 설치 · 업데이트","1 / X",K_INSTALL},
+        {"설치 전 상태로 전체 복원","2 / Y",K_RESTORE}
+    };
+    int c[ST_COUNT]={0}; char summary[128];
     scan_all();
-    memset(c, 0, sizeof c);
-    for (int i = 0; i < npkg; i++) c[st[i].state]++;
-    printf("\n== All channels: %d update(s), %d not installed, %d up to date\n", c[ST_UPDATE], c[ST_ABSENT],
-           c[ST_LATEST]);
-    printf("  1(X): install / update all (channels already up to date are skipped)\n"
-           "  A   : install updates only (%d channel(s))\n"
-           "  2(Y): restore all channels to the state before KWCE\n"
-           "  B   : cancel\n", c[ST_UPDATE]);
-    int k = read_key();
-    if (k == K_INSTALL) do_all(BULK_INSTALL);
-    else if (k == K_A) do_all(BULK_UPDATES);
-    else if (k == K_RESTORE) do_all(BULK_RESTORE);
+    for (int i=0;i<npkg;i++) c[st[i].state]++;
+    snprintf(summary,sizeof summary,"업데이트 %d개     미설치 %d개     최신 %d개",c[ST_UPDATE],c[ST_ABSENT],c[ST_LATEST]);
+    int k=pick_menu("채널 일괄 관리",summary,choices,3,0);
+    if (k==K_INSTALL) do_all(BULK_INSTALL);
+    else if (k==K_A) do_all(BULK_UPDATES);
+    else if (k==K_RESTORE) do_all(BULK_RESTORE);
 }
 
 static void channel_menu(int i)
 {
-    const package *p = &pkgs[i];
-    int action = 0;
+    const package *p=&pkgs[i];
+    int action=0;
     for (;;) {
-        char inst[160], folded[256], buf[64];
-        int version = -1, before = state_before(p, &version);
+        int version=-1, before=state_before(p,&version);
         scan_one(i);
-        describe_installed(i, inst, sizeof inst);
-        printf("\x1b[2J\x1b[1;0H");
-        printf("  %s   (%016llx)\n", p->name, (unsigned long long)p->tid);
-        printf(RULE);
-        printf("  On this console : %s\n", fold(folded, sizeof folded, inst, 20));
-        if (files[i].have_korean)
-            printf("  This package    : Korean build (%s), v%u, region %s\n", rel_name(release),
-                   (unsigned)files[i].korean.version, region_name(files[i].korean.region));
-        else
-            printf("  This package    : Korean WAD missing on the SD card\n");
-        if (files[i].have_original)
-            printf("  Original on SD  : v%u, region %s\n", (unsigned)files[i].original.version,
-                   region_name(files[i].original.region));
-        else
-            printf("  Original on SD  : none (restore removes the channel)\n");
-        printf("  Status          : %s\n", state_text(i, buf, sizeof buf));
-        if (before < 0) printf("  Before KWCE     : no record yet (written at the first change)\n");
-        else if (before == 0) printf("  Before KWCE     : not installed -> restore removes the channel\n");
-        else printf("  Before KWCE     : installed (v%d) -> restore reinstalls the original\n", version);
-        if (p->experimental) printf("  Experimental    : yes (did not reach its main screen in emulator tests)\n");
-        if (st[i].region_ok == 0)
-            printf("  !! Installed region %s: this console's System Menu will not start it.\n",
-                   region_name(st[i].inst.region));
-        int n_ed = n_editions(i);
-        const edition *e = sel_ed[i] ? edition_of(i, sel_ed[i]) : NULL;
+        char line[220];
+        ui_begin(channel_name(i),"채널 관리");
+        char version_label[32]="";
+        if (st[i].installed) snprintf(version_label,sizeof version_label," · v%u %s",
+                                      (unsigned)st[i].inst.version,region_name(st[i].inst.region));
+        snprintf(line,sizeof line,"본체  %s%s      SD 한국어판  %s     복원 파일  %s",
+                 status_name(i),version_label,
+                 files[i].have_korean ? "있음" : "없음",files[i].have_original ? "있음" : "없음");
+        ui_caption(109,line);
+        if (before>0) snprintf(line,sizeof line,"복원 기록   기존 v%d 다시 설치",version);
+        else snprintf(line,sizeof line,"복원 기록   %s",before<0 ? "아직 없음" : "설치 전에는 없던 채널");
+        ui_caption(134,line);
+        int n_ed=n_editions(i);
+        const edition *e=sel_ed[i] ? edition_of(i,sel_ed[i]) : NULL;
         if (n_ed) {
-            printf("  Edition (<- ->) : %d/%d %s\n", sel_ed[i] + 1, n_ed + 1,
-                   e ? e->label : "standard Korean build (browse only)");
-            if (e) printf("                    WiiLink real-order edition: real orders, English menus,\n"
-                          "                    never tested by KWCE. %s\n", e->have ? "" : "(WAD missing on SD)");
+            snprintf(line,sizeof line,"◀ 판본 %d/%d ▶    %s%s",sel_ed[i]+1,n_ed+1,
+                     e ? e->label : "기본 한국어판", e && !e->have ? "   SD 파일 없음" : "");
+            ui_caption(160,line);
         }
-        printf(RULE);
-        printf("  Step 1: Choose an action with Up/Down, then press A.\n");
-        if (p->remove_only) printf("  %s Native DVD setup information (no channel install)\n", action == 0 ? ">" : " ");
-        else printf("  %s Install / update%s\n", action == 0 ? ">" : " ", n_ed ? " selected edition" : " Korean build");
-        printf("  %s Restore previous state (may remove channel)\n", action == 1 ? ">" : " ");
-        printf("  %s Delete channel (keeps save data)\n", action == 2 ? ">" : " ");
-        printf("  B: back | shortcuts: 1 install, 2 restore, - delete\n");
-        int k = read_key();
-        if ((k == K_LEFT || k == K_RIGHT) && n_ed) sel_ed[i] = (sel_ed[i] + (k == K_RIGHT ? 1 : n_ed)) % (n_ed + 1);
-        else if (k == K_UP) action = (action + 2) % 3;
-        else if (k == K_DOWN) action = (action + 1) % 3;
-        else if (k == K_A) { if (action == 0) do_install(i, 0); else if (action == 1) do_restore(i, 0); else do_delete(i); }
-        else if (k == K_INSTALL) do_install(i, 0);
-        else if (k == K_RESTORE) do_restore(i, 0);
-        else if (k == K_DISC) do_delete(i);
-        else if (k == K_B || k == K_EXIT || k == K_SYS) return;
+        if (st[i].region_ok==0) ui_caption(184,"지역 불일치 · 이 본체의 Wii 메뉴에서 실행할 수 없습니다.");
+        else if (e && !strcmp(p->id,"food")) ui_caption(184,"실제 주문이 가능한 영어판입니다. 주문 기능은 미검증입니다.");
+        else if (p->experimental) ui_caption(184,"시험판 · 주요 화면까지 검증되지 않았습니다.");
+        ui_option(220,p->remove_only ? "디스크 재생 안내" : "설치 · 업데이트","1 / X",action==0,K_ITEM);
+        ui_option(275,"설치 전 상태로 복원","2 / Y",action==1,K_ITEM+1);
+        ui_option(330,"채널 삭제 · 저장 데이터 유지","− / L",action==2,K_ITEM+2);
+        ui_button(30,136,"A   선택",K_A);
+        ui_button(174,121,"+   상세",K_INFO);
+        if (n_ed) ui_button(303,125,"▶   판본",K_RIGHT);
+        ui_button(435,175,"B   돌아가기",K_B);
+        ui_show();
+        int k=read_key();
+        if (k>=K_ITEM && k<K_ITEM+3) { action=k-K_ITEM; k=K_A; }
+        if ((k==K_LEFT || k==K_RIGHT) && n_ed) sel_ed[i]=(sel_ed[i]+(k==K_RIGHT ? 1 : n_ed))%(n_ed+1);
+        else if (k==K_UP) action=(action+2)%3;
+        else if (k==K_DOWN) action=(action+1)%3;
+        else if (k==K_B || k==K_EXIT || k==K_SYS) return;
+        else if (k==K_ALL || k==K_INFO) {
+            char inst[160];
+            describe_installed(i,inst,sizeof inst);
+            ui_log_reset("채널 상세");
+            say("%s\n  On this console: %s\n",p->name,inst);
+            if (files[i].have_korean) say("  Korean build: v%u, %s\n",
+                files[i].korean.version,region_name(files[i].korean.region));
+            if (files[i].have_original) say("  Original: v%u, %s\n",
+                files[i].original.version,region_name(files[i].original.region));
+            say("  IOS%d  /  %s  /  WiiLink: %s\n",IOS_GetVersion(),area_text(),wiilink_text());
+            wait_any();
+        }
+        else {
+            ui_log_reset(channel_name(i));
+            if (k==K_INSTALL || (k==K_A && action==0)) do_install(i,0);
+            else if (k==K_RESTORE || (k==K_A && action==1)) do_restore(i,0);
+            else if (k==K_DISC || (k==K_A && action==2)) do_delete(i);
+        }
     }
 }
 
@@ -1169,12 +1275,12 @@ static void status_report(void)
 
 static void tools_menu(void)
 {
-    printf("\n== Tools\n"
-           "  1(X): WiiLink setup (check, or copy the WiiLink Mail Patcher to apps/)\n"
-           "  2(Y): save a WiiConnect24 status report (read only)\n"
-           "  +(START): save a channel status report (read only)\n"
-           "  B: back\n");
-    int k = read_key();
+    static const choice choices[] = {
+        {"WiiLink 설정","1 / X",K_INSTALL}, {"WiiConnect24 상태 보고서 저장","2 / Y",K_RESTORE},
+        {"채널 상태 보고서 저장","+ / START",K_ALL}
+    };
+    int k=pick_menu("관리 도구","상태 보고서는 SD 카드에 저장합니다.",choices,3,0);
+    ui_log_reset("관리 도구");
     if (k == K_INSTALL) {
         wiilink_setup(0);
         wl_state = wiilink_state();
@@ -1193,10 +1299,10 @@ static void tools_menu(void)
 /* 0 = stay, 1 = Homebrew Channel, 2 = Wii Menu */
 static int exit_menu(void)
 {
-    printf("\n  HOME again: back to the Homebrew Channel\n"
-           "  A: go to the Wii Menu (to try the channels)\n"
-           "  B: stay here\n");
-    int k = read_key();
+    static const choice choices[] = {
+        {"Wii 메뉴로","A",K_A}, {"홈브류 채널로","HOME / Z",K_EXIT}, {"설치 도우미로 돌아가기","B",K_B}
+    };
+    int k=pick_menu("종료","돌아갈 곳을 고르세요.",choices,3,0);
     if (k == K_EXIT || k == K_SYS) return 1;
     if (k == K_A) return 2;
     return 0;
@@ -1281,12 +1387,12 @@ static void do_disc_profile(void)
         wait_any();
         return;
     }
-    say("  1(X): GameCube only  - original two-disc layout, no DVD player\n"
-        "  2(Y): GameCube + DVD - three-disc layout with the DVD player\n"
-        "  +(START): GameCube pictures in Wii Settings (optional, System Menu file)\n"
-        "  B: cancel\n");
-    int k;
-    do k = read_key(); while (k != K_INSTALL && k != K_RESTORE && k != K_ALL && k != K_B && k != K_EXIT && k != K_SYS);
+    static const choice choices[] = {
+        {"게임큐브만 사용","1 / X",K_INSTALL}, {"게임큐브와 DVD 사용","2 / Y",K_RESTORE},
+        {"설정 메뉴의 게임큐브 그림","+ / START",K_ALL}
+    };
+    int k=pick_menu("디스크 채널","사용할 모드를 고르세요. 적용 전 확인 화면이 열립니다.",choices,3,0);
+    ui_log_reset("디스크 채널");
     if (k == K_B || k == K_EXIT || k == K_SYS) return;
     if (k == K_ALL) { gcpic_menu(gc_ok); return; }
     int gc_only = k == K_INSTALL;
@@ -1313,7 +1419,8 @@ static void do_disc_profile(void)
         wait_any();
         return;
     }
-    if (!confirm("Replace apps/Priiloader/hacks_hash.ini with this mode?\n  The current file is backed up first.")) {
+    if (!confirm("Replace apps/Priiloader/hacks_hash.ini with this mode?\n  The current file is backed up first.",
+                 "현재 Priiloader 설정 파일을 SD에 백업한 뒤 선택한 디스크 모드로 바꿀까요?")) {
         free(cur);
         free(next);
         return;
@@ -1388,29 +1495,27 @@ static int load_packages(void)
 
 static void draw(int sel)
 {
-    char buf[64];
-    int c[ST_COUNT];
-    memset(c, 0, sizeof c);
-    for (int i = 0; i < npkg; i++) c[st[i].state]++;
-    int want = console_tmd_region();
-    printf("\x1b[2J\x1b[1;0H");
-    printf("  KWCE channel installer %s   IOS%d%s\n", VERSION, IOS_GetVersion(), cios_ok ? "" : " (no cIOS: test mode)");
-    printf("  Console: %s  Region: %s  WiiLink: %s\n", console_model_name(model), area_text(), wiilink_text());
-    printf("  Updates %d   Not installed %d   Up to date %d   Original %d   Other %d\n", c[ST_UPDATE], c[ST_ABSENT],
-           c[ST_LATEST], c[ST_ORIGINAL], c[ST_NEWER] + c[ST_KWCE_OTHER] + c[ST_OTHER]);
-    if (want >= 0 && want != 4)
-        printf("  !! This package is for Korean Wii consoles; its Korean channels\n"
-               "     will not start here.\n");
-    if (versions_n < 0)
-        printf("  (No version list on SD: older Korean builds show as \"other version\".)\n");
-    printf(RULE);
-    for (int i = 0; i < npkg; i++)
-        printf("  %s %-24.24s %-25.25s%s%s\n", i == sel ? ">" : " ", pkgs[i].name, state_text(i, buf, sizeof buf),
-               st[i].region_ok == 0 ? " !REGION" : "", pkgs[i].experimental ? " [exp]" : "");
-    printf(RULE);
-    if (ned) printf("  %.30s editions (WiiLink real orders): A, then <- ->\n", pkgs[eds[0].pkg].name);
-    printf("  A: channel menu   1(X): install/update   2(Y): restore   +(START): all\n");
-    printf("  %s   B: tools   HOME (GC Z): exit\n", gc_ok ? "-(GC L): disc channel mode" : "(disc mode: n/a)");
+    char info[150], foot[128];
+    ui_begin("채널 고르기","");
+    ui_pages(sel/6,(npkg+5)/6);
+    int want=console_tmd_region();
+    if (want>=0 && want!=4) ui_caption(106,"지역 주의 · 한국판 채널이 이 본체의 Wii 메뉴에서 실행되지 않을 수 있습니다.");
+    else if (versions_n<0) ui_caption(106,"SD에 버전 목록이 없어 이전 한국어판을 판별할 수 없습니다.");
+    else {
+        snprintf(info,sizeof info,"위아래   채널 선택     좌우   열 이동     A   열기     ·     %s",
+                 cios_ok ? console_model_name(model) : "시험 모드");
+        ui_caption(106,info);
+    }
+    int start=sel/6*6;
+    for (int j=start;j<start+6 && j<npkg;j++) {
+        snprintf(foot,sizeof foot,"%s%s%s",status_name(j),st[j].region_ok==0 ? " · 지역 불일치" : "",
+                 pkgs[j].experimental ? " · 시험판" : "");
+        ui_tile(30+(j-start)/3*298,136+(j-start)%3*86,icon_for(j),channel_name(j),foot,j==sel,K_ITEM+j);
+    }
+    ui_button(30,140,"+   일괄 관리",K_ALL);
+    if (gc_ok) ui_button(178,140,"−   디스크",K_DISC);
+    ui_button(326,132,"B   도구",K_B); ui_button(466,144,"HOME   종료",K_EXIT);
+    ui_show();
 }
 
 int main(void)
@@ -1420,20 +1525,24 @@ int main(void)
 
     VIDEO_Init();
     mode = VIDEO_GetPreferredMode(NULL);
-    xfb = MEM_K0_TO_K1(SYS_AllocateFramebuffer(mode));
-    console_init(xfb, 20, 20, mode->fbWidth, mode->xfbHeight, mode->fbWidth * VI_DISPLAY_PIX_SZ);
+    if (!ui_init(mode,VERSION)) return 1;
     VIDEO_Configure(mode);
-    VIDEO_SetNextFramebuffer(xfb);
+    ui_log_reset("설치 도우미 시작");
+    ui_log_show("",0,"",0);
     VIDEO_SetBlack(FALSE);
     VIDEO_Flush();
     VIDEO_WaitVSync();
     WPAD_Init();
     PAD_Init();
+    for (int i=0;i<4;i++) {
+        WPAD_SetDataFormat(i,WPAD_FMT_BTNS_ACC_IR);
+        WPAD_SetVRes(i,640,480);
+    }
     SYS_SetPowerCallback(on_power);
     SYS_SetResetCallback(on_reset);
     WPAD_SetPowerButtonCallback(on_remote_power);
 
-    if (!fatInitDefault()) { printf("\n  SD card not found.\n"); wait_any(); return 0; }
+    if (!fatInitDefault()) { say("\n  SD card not found.\n"); wait_any(); return 0; }
     logfile = fopen(BASE "/log.txt", "a");
 #ifdef KWCE_TEST_SCRIPT
     keyscript = fopen(BASE "/test-keys.txt", "r");
@@ -1480,7 +1589,15 @@ int main(void)
     while (!leave) {
         draw(sel);
         int k = read_key();
-        if (k == K_UP) sel = (sel + npkg - 1) % npkg;
+        if (k>=K_ITEM && k<K_ITEM+npkg) { sel=k-K_ITEM; k=K_A; }
+        ui_log_reset(channel_name(sel));
+        if (k==K_PREV || k==K_NEXT) {
+            int pages=(npkg+5)/6;
+            sel=((sel/6 + (k==K_NEXT ? 1 : pages-1))%pages)*6;
+        }
+        else if (k == K_LEFT) sel=(sel+npkg-(npkg<3 ? 1 : 3))%npkg;
+        else if (k == K_RIGHT) sel=(sel+(npkg<3 ? 1 : 3))%npkg;
+        else if (k == K_UP) sel = (sel + npkg - 1) % npkg;
         else if (k == K_DOWN) sel = (sel + 1) % npkg;
         else if (k == K_A) channel_menu(sel);
         else if (k == K_INSTALL) do_install(sel, 0);

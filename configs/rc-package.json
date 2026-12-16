@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "purpose": "Unified release-candidate SD package: every KWCE channel in one installer, console-aware. Paths are under workspace/channels/<id>/. Never publish the output.",
-  "version": "1.0.10",
+  "version": "1.0.13",
   "strict_priiloader_search_order": true,
   "packed_priiloader_tokens": true,
   "versions": true,
@@ -198,7 +198,7 @@
     "icon_sha256": "7e2476641b29f3de2f2010612073cc2307ae46266dab89d2f7f055a6651692a8"
   },
   "gc_card_menu": 2,
-  "dvd_forwarder": 3,
+  "dvd_forwarder": 4,
   "account_linker": "kwce-account-linker-sd-v2",
   "gc_pictures": {
     "resource": "workspace/hardware/kwce-alpha-v7/kwce/menu/kwce-0000009d.app",

@@ -261,7 +261,7 @@ class TestRcHardware(unittest.TestCase):
         # The final personal release follows RC31 (FINAL_1_0 in the installer source).
         self.assertEqual(rc_hardware.release_of('1.0'), 32)
         self.assertEqual((rc_hardware.release_name('1.0'), rc_hardware.release_name('1.0-rc31')), ('1.0', 'RC31'))
-        main = (rc_hardware.ROOT / 'homebrew/kwce-installer-rc/source/main.c').read_text()
+        main = (rc_hardware.ROOT / 'homebrew/kwce-installer-rc/source/main.c').read_text(encoding='utf-8')
         self.assertIn('#define FINAL_1_0 32', main)
         self.assertEqual((rc_hardware.release_of('1.0.1'), rc_hardware.release_name('1.0.1')), (33, '1.0.1'))
         self.assertEqual((rc_hardware.release_of('1.0.2'), rc_hardware.release_name('1.0.2')), (34, '1.0.2'))

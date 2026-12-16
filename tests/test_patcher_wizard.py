@@ -88,6 +88,59 @@ class WizardV7Test(unittest.TestCase):
         self.assertEqual(list(sd.iterdir()), [])
         self.assertIn('되돌리기', text)
 
+    def test_repair_only_stages_changed_files_and_keeps_prior_output_on_failure(self):
+        plan = pw.Plan(self.m, 'full')
+        out = self.d / 'out'
+        quiet(pw.build, self.d, out, self.d / 'cache', plan, True, apply=fake_apply)
+        rel = 'kwce-rc/forecast/korean.wad'
+        (out / rel).write_bytes(b'old')
+        (out / 'notes').write_bytes(b'user file')
+        def fail(bundle, stage, cache, remaining, progress):
+            self.assertEqual(set(remaining.files), {rel})
+            fake_apply(bundle, stage, cache, remaining, progress)
+            raise ValueError('interrupted')
+        with self.assertRaises(pw.Quit):
+            quiet(pw.build, self.d, out, self.d / 'cache', plan, True, apply=fail)
+        self.assertEqual((out / rel).read_bytes(), b'old')
+        quiet(pw.build, self.d, out, self.d / 'cache', plan, True, apply=fake_apply)
+        self.assertTrue(pw.output_ok(out, plan))
+        self.assertEqual((out / 'notes').read_bytes(), b'user file')
+
+    def test_standard_keeps_original_wads_and_preserves_card_editions(self):
+        import hashlib
+        extra = {'kwce-rc/food/korean-dominos-ca.wad': b'variant',
+                 'kwce-rc/food/original.wad': b'original', 'kwce-rc/editions.txt': b'food|dominos-ca|Canada'}
+        self.m['files'].update({k: dict(size=len(v), sha256=hashlib.sha256(v).hexdigest(), mode='verbatim')
+                                for k, v in extra.items()})
+        plan = pw.Plan(self.m, 'standard')
+        self.assertNotIn('kwce-rc/food/korean-dominos-ca.wad', plan.files)
+        self.assertIn('kwce-rc/food/original.wad', plan.files)
+        out, sd = self.d / 'out', self.d / 'card'
+        with mock.patch.dict(DATA, extra):
+            quiet(pw.build, self.d, out, self.d / 'cache', plan, True, apply=fake_apply)
+        (sd / 'kwce-rc').mkdir(parents=True)
+        catalogue = sd / 'kwce-rc/editions.txt'
+        catalogue.write_bytes(extra['kwce-rc/editions.txt'])
+        quiet(pw.copy_to, out, sd, plan, True)
+        self.assertEqual(catalogue.read_bytes(), extra['kwce-rc/editions.txt'])
+        self.assertEqual((sd / 'kwce-rc/food/original.wad').read_bytes(), b'original')
+
+    def test_interrupted_sd_copy_leaves_original_intact(self):
+        out, sd = self.d / 'out', self.d / 'card'
+        plan = pw.Plan(self.m, 'full')
+        quiet(pw.build, self.d, out, self.d / 'cache', plan, True, apply=fake_apply)
+        first = sorted(plan.files)[0]
+        dst = sd / first
+        dst.parent.mkdir(parents=True)
+        dst.write_bytes(b'previous')
+        def fail(src, tmp):
+            Path(tmp).write_bytes(b'partial')
+            raise PermissionError('card removed')
+        with mock.patch('shutil.copyfile', side_effect=fail), self.assertRaises(pw.Quit):
+            quiet(pw.copy_to, out, sd, plan, True)
+        self.assertEqual(dst.read_bytes(), b'previous')
+        self.assertEqual(list(sd.rglob('.kwce-*')), [])
+
 
 class ScreenTest(unittest.TestCase):
     def test_progress_line_leaves_no_old_characters(self):

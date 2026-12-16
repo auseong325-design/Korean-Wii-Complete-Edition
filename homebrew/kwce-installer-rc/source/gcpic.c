@@ -263,7 +263,8 @@ static void gcpic_install(void)
     }
     free(bak);
     free(cur);
-    if (confirm("Replace the System Menu resource file (0000009d.app)?\n  Do not power off until it says Verified."))
+    if (confirm("Replace the System Menu resource file (0000009d.app)?\n  Do not power off until it says Verified.",
+                 "시스템 메뉴 그림 파일(0000009d.app)을 교체할까요? 검증이 끝날 때까지 전원을 끄지 마세요."))
         replace_resource(patched, plen, want_patched);
     free(patched);
 }
@@ -280,7 +281,8 @@ static void gcpic_restore(void)
     u8 *orig = read_original(&len, &from);
     if (!orig) { say("  No verified original on the SD (" PIC_BAK " or\n  " PIC_ORIG "). Nothing changed.\n"); return; }
     say("  Original from %s\n", from);
-    if (confirm("Write the original resource back?\n  Do not power off until it says Verified."))
+    if (confirm("Write the original resource back?\n  Do not power off until it says Verified.",
+                 "시스템 메뉴의 원래 그림 파일을 복원할까요? 검증이 끝날 때까지 전원을 끄지 마세요."))
         replace_resource(orig, len, want_original);
     free(orig);
 }

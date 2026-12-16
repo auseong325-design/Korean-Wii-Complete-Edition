@@ -113,6 +113,8 @@ def parse_versions(raw):
 
 
 def predict(pkg, area, release):
+    labels = {rank: label for label, rank in rc_hardware.FINAL_RELEASES.items()}
+    current_label = labels.get(release, f'RC{release}')
     data = pkg / 'kwce-rc'
     chans = [l.split('|') for l in (data / 'packages.txt').read_text(encoding='ascii').splitlines()
              if l and not l.startswith('#')]
@@ -159,9 +161,10 @@ def predict(pkg, area, release):
             s = 'original'
         elif known:
             if known[1] >= release:
-                s = f'Korean, newer (RC{known[1]})'
+                s = 'Korean, newer (' + labels.get(known[1], f'RC{known[1]}') + ')'
             else:
-                s = f'UPDATE: RC{known[1]} -> RC{release}' if known[1] > 0 else f'UPDATE: test build -> RC{release}'
+                prior = labels.get(known[1], f'RC{known[1]}') if known[1] > 0 else 'test build'
+                s = f'UPDATE: {prior} -> {current_label}'
         else:
             s = 'Korean, unlisted build' if n_marks else f'other version v{ver}'
         states[cid] = (s, dict(fp=fp, ver=ver, region=REGION.get(reg, '?'),

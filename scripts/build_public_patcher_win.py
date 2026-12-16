@@ -13,7 +13,9 @@ import fnmatch
 import hashlib
 import io
 import json
+import os
 import py_compile
+import subprocess
 import sys
 import tempfile
 import zipfile
@@ -48,7 +50,9 @@ BAT3 = ('@echo off\r\n'
         '  exit /b 1\r\n'
         ')\r\n'
         '"%~dp0runtime\\python.exe" -I -X utf8 "%~dp0app\\run.py" %* || pause\r\n')
-LAUNCHERS = {None: BAT, 1: BAT, 2: BAT2, 3: BAT3}
+BAT4 = BAT3.replace('"%~dp0runtime\\python.exe" -I', 'if "%~1"=="" (\r\n'
+                    '  start "" "%~dp0KWCE-Patcher.exe"\r\n  exit /b\r\n)\r\n"%~dp0runtime\\python.exe" -I')
+LAUNCHERS = {None: BAT, 1: BAT, 2: BAT2, 3: BAT3, 4: BAT4}
 PTH = 'python312.zip\r\n.\r\n..\\app\r\n'
 LEAK_MARKERS = [Path.home().name.encode(), ROOT.parent.name.encode(), ROOT.name.encode()]  # this machine's user and project folder
 
@@ -106,6 +110,23 @@ def app_sources(cfg, version, create):
     return {rel: frozen / rel for rel in live}
 
 
+def desktop_exe(cfg):
+    """Compile the WPF front end against Windows' built-in .NET Framework."""
+    src = ROOT / cfg['desktop']
+    dotnet = Path(os.environ['ProgramFiles']) / 'dotnet'
+    compiler = dotnet / 'sdk' / cfg['compiler_sdk'] / 'Roslyn/bincore/csc.dll'
+    framework = Path(os.environ['WINDIR']) / 'Microsoft.NET/Framework64/v4.0.30319'
+    refs = ['mscorlib', 'System', 'System.Core', 'System.Xaml', 'System.Xml', 'System.Web.Extensions',
+            'WPF/WindowsBase', 'WPF/PresentationCore', 'WPF/PresentationFramework']
+    with tempfile.TemporaryDirectory() as tmp:
+        exe = Path(tmp) / 'KWCE-Patcher.exe'
+        subprocess.run([str(dotnet / 'dotnet.exe'), str(compiler), '/nologo', '/nostdlib+', '/deterministic+',
+                        '/target:winexe', '/optimize+', '/utf8output', '/codepage:65001', '/out:' + str(exe),
+                        *['/r:' + str(framework / (r + '.dll')) for r in refs],
+                        '/resource:Window.xaml,Window.xaml', 'Patcher.cs'], cwd=src, check=True)
+        return exe.read_bytes()
+
+
 def collect(cfg, version=0, create=False):
     if sys.platform != 'win32' or '.'.join(map(str, sys.version_info[:3])) != cfg['python_version']:
         raise SystemExit(f"Windows + Python {cfg['python_version']}에서만 빌드합니다 (지금 {sys.platform} {sys.version.split()[0]})")
@@ -148,7 +169,9 @@ def collect(cfg, version=0, create=False):
         files[f'bundle/{rel}'] = data
     m = json.loads((bundle / 'manifest.json').read_bytes())
     # top level
-    files['KWCE-Patcher.bat'] = LAUNCHERS[cfg.get('launcher')].encode('utf-8' if cfg.get('launcher') == 3 else 'ascii')
+    files['KWCE-Patcher.bat'] = LAUNCHERS[cfg.get('launcher')].encode('utf-8' if cfg.get('launcher', 0) in (3, 4) else 'ascii')
+    if cfg.get('desktop'):
+        files['KWCE-Patcher.exe'] = desktop_exe(cfg)
     files['README-ko.txt'] = b'\xef\xbb\xbf' + (ROOT / cfg['readme'] if cfg.get('readme') else README).read_text(encoding='utf-8').replace('\r\n', '\n').replace('\n', '\r\n').encode()
     return files, {'stdlib_modules': nstd, 'source_package': m.get('source_package')}
 

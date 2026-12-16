@@ -21,6 +21,7 @@ PLAYER_PATH = 'kwce/dvd/player.dol'
 VERSIONS = {
     1: dict(hook=76, previous_hook=72, player=61, module=21, previous='kwce-dvd-player-trace-v6'),
     2: dict(hook=77, previous_hook=76, player=64, module=22, previous='kwce-dvd-forwarder-v1'),
+    4: dict(hook=80, previous_hook=79, player=67, module=25, previous='kwce-rc-sd-v57'),
     3: dict(hook=79, previous_hook=77, player=66, module=24, previous='kwce-dvd-forwarder-v2'),
 }
 CURRENT = 2
